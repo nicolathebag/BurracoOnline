@@ -1,0 +1,29 @@
+{
+  "name": "Burraco Online",
+  "short_name": "Burraco",
+  "description": "Gioca a Burraco online 1 vs 1, 2 vs 2 o in 3 (FIBUR 18+11)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B2F23",
+  "theme_color": "#0B2F23",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

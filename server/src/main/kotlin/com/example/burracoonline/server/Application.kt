@@ -7,6 +7,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.http.content.staticResources
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -40,7 +41,7 @@ fun Application.burracoModule(manager: GameServerManager = GameServerManager()) 
     }
 
     routing {
-        get("/") {
+        get("/api/info") {
             val payload = buildJsonObject {
                 put("service", "Burraco Online Server")
                 put("status", "ok")
@@ -72,5 +73,7 @@ fun Application.burracoModule(manager: GameServerManager = GameServerManager()) 
                 manager.onClientDisconnected(sessionId)
             }
         }
+
+        staticResources("/", "static", index = "index.html")
     }
 }

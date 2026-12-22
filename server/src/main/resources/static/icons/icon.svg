@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#0B2F23"/>
+  <rect x="26" y="26" width="460" height="460" rx="88" fill="#124734" stroke="#E5BE4B" stroke-width="14"/>
+  <g transform="rotate(-10 218 256)">
+    <rect x="128" y="114" width="180" height="270" rx="22" fill="#1B3A6B" stroke="#FFFDF7" stroke-width="10"/>
+    <rect x="148" y="134" width="140" height="230" rx="12" fill="none" stroke="#E5BE4B" stroke-width="4" opacity="0.65"/>
+  </g>
+  <g transform="rotate(8 290 256)">
+    <rect x="200" y="114" width="184" height="274" rx="22" fill="#FFFDF7" stroke="#E5BE4B" stroke-width="8"/>
+    <text x="224" y="176" font-family="system-ui, Arial, sans-serif" font-size="62" font-weight="800" fill="#C62828">A</text>
+    <text x="292" y="286" text-anchor="middle" font-family="system-ui, Arial, sans-serif" font-size="112" fill="#C62828">&#x2665;</text>
+    <text x="360" y="362" text-anchor="end" font-family="system-ui, Arial, sans-serif" font-size="40" font-weight="700" fill="#E5BE4B">&#x2605;</text>
+  </g>
+</svg>

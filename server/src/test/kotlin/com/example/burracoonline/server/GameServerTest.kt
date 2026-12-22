@@ -52,6 +52,34 @@ class GameServerTest {
     }
 
     @Test
+    fun `pwa static assets and api info are served`() = testApplication {
+        application { burracoModule(GameServerManager(botActionDelayMs = 50L)) }
+
+        val index = client.get("/")
+        assertEquals(HttpStatusCode.OK, index.status)
+        val indexBody = index.bodyAsText()
+        assertTrue(indexBody.contains("Burraco Online"))
+        assertTrue(indexBody.contains("manifest.webmanifest"))
+
+        val info = client.get("/api/info")
+        assertEquals(HttpStatusCode.OK, info.status)
+        assertTrue(info.bodyAsText().contains("\"wsPath\":\"/ws\""))
+
+        listOf(
+            "/manifest.webmanifest",
+            "/sw.js",
+            "/styles.css",
+            "/app.js",
+            "/icons/icon-192.png",
+            "/icons/icon-512.png",
+            "/icons/icon.svg"
+        ).forEach { path ->
+            val res = client.get(path)
+            assertEquals("Expected 200 OK for $path", HttpStatusCode.OK, res.status)
+        }
+    }
+
+    @Test
     fun `two clients create join start and take turn in 1v1 room`() = testApplication {
         application { burracoModule(GameServerManager(botActionDelayMs = 50L)) }
         val wsClient = createClient { install(WebSockets) }
