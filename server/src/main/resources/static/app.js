@@ -767,7 +767,7 @@ function renderCreateTablePanel() {
       </div>
 
       <div>
-        <span class="field-label">Traguardo punti</span>
+        <span class="field-label">Punteggio per vincere</span>
         <div class="seg-row">
           ${[1005, 2005].map((pt) => `
             <button class="seg-btn ${state.selectedTargetScore === pt ? 'selected' : ''}" data-action="select-score" data-score="${pt}">${pt} pt</button>
@@ -1158,7 +1158,7 @@ function renderLobby() {
             <button class="btn-icon" data-action="leave" aria-label="Esci">←</button>
             <div>
               <h2 class="lobby-title">${esc(displayName)}</h2>
-              <p class="lobby-sub">${esc(m.title)} • Traguardo ${room.targetScore} pt</p>
+              <p class="lobby-sub">${esc(m.title)} • Punteggio per vincere: ${room.targetScore} pt</p>
             </div>
             <button class="btn-icon push-right ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" title="Schermo intero" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
           </div>
