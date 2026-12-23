@@ -338,7 +338,7 @@ object BurracoEngine {
             if (lastCard.isWildcard || !hasBurracoAfter) {
                 return EngineResult.Error(
                     if (!hasBurracoAfter) "Non puoi restare con 1 carta senza un Burraco per chiudere"
-                    else "Non puoi restare con una pinella o un jolly come ultima carta"
+                    else "Non puoi restare con un joker o un 2 come ultima carta"
                 )
             }
         }
@@ -405,7 +405,7 @@ object BurracoEngine {
             if (lastCard.isWildcard || !hasBurracoAfter) {
                 return EngineResult.Error(
                     if (!hasBurracoAfter) "Non puoi restare con 1 carta senza un Burraco per chiudere"
-                    else "Non puoi restare con una pinella o un jolly come ultima carta"
+                    else "Non puoi restare con un joker o un 2 come ultima carta"
                 )
             }
         }
@@ -453,7 +453,7 @@ object BurracoEngine {
         // If closing the round (hand becomes empty and team already took pot)
         if (remainingHand.isEmpty() && team.tookPot) {
             if (card.isWildcard) {
-                return EngineResult.Error("Non puoi chiudere scartando una pinella o un jolly")
+                return EngineResult.Error("Non puoi chiudere scartando un joker o un 2")
             }
             val hasBurraco = team.melds.any { it.burracoType != BurracoType.NONE }
             if (!hasBurraco) {

@@ -94,7 +94,11 @@ class GameServerTest {
         assertTrue(appJs.contains("/auth/facebook"))
         assertTrue(appJs.contains("server_resources"))
         assertTrue(appJs.contains("Risorse Server"))
+        assertTrue(appJs.contains("set-discard-view"))
+        assertTrue(appJs.contains("JOKER"))
         assertTrue(appJs.contains("Mazzo"))
+        assertTrue(!appJs.contains("JOLLY", ignoreCase = true))
+        assertTrue(!appJs.contains("pin-badge", ignoreCase = true))
         assertTrue(!appJs.contains("tallone", ignoreCase = true))
     }
 

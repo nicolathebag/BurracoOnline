@@ -45,7 +45,7 @@ data class Card(
     val pointValue: Int get() = rank.pointValue
 
     fun shortLabel(): String = when {
-        isJoker -> "Jolly"
+        isJoker -> "Joker"
         else -> "${rank.symbol}${suit?.symbol.orEmpty()}"
     }
 }

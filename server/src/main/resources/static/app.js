@@ -116,6 +116,7 @@ const state = {
   game: null,
   selectedCardIds: new Set(),
   sortMode: 'SUIT',
+  discardViewMode: localStorage.getItem('burraco_discard_view') || 'TOP', // TOP | ALL
   chatOpen: false,
   toast: null,
   installPrompt: null,
@@ -635,12 +636,11 @@ function getSortedHand() {
 function renderCardHtml(card, opts = {}) {
   const { compact = false, pileTop = false, selected = false, selectable = false } = opts;
   const isJoker = card.rank === 'JOKER';
-  const isPinella = card.rank === 'TWO';
   const isRed = card.suit === 'HEARTS' || card.suit === 'DIAMONDS';
+  // NOTE: 2s are intentionally rendered as normal cards (no Pinella highlight or badge).
   const cls = [
     'card',
     isJoker ? 'joker' : isRed ? 'red' : 'black',
-    isPinella ? 'pinella' : '',
     compact ? 'compact' : '',
     pileTop ? 'pile-top' : '',
     selected ? 'selected' : ''
@@ -651,19 +651,26 @@ function renderCardHtml(card, opts = {}) {
   if (isJoker) {
     return `
       <div class="${cls}" ${attrs}>
-        <div class="card-center">
-          <span>★</span>
-          ${!compact ? '<span class="card-joker-label">JOLLY</span>' : ''}
+        <div class="card-corner">
+          <span class="card-rank" style="font-size:${compact ? '9px' : '11px'}">J</span>
+          <span class="card-suit-sm">★</span>
         </div>
+        <div class="card-center">
+          <span style="font-size:${compact ? '18px' : '26px'}">🃏</span>
+          ${!compact ? '<span class="card-joker-label">JOKER</span>' : ''}
+        </div>
+        ${!compact ? `
+          <div class="card-corner-bottom">
+            <span class="card-rank" style="font-size:11px">J</span>
+            <span class="card-suit-sm">★</span>
+          </div>
+        ` : ''}
       </div>
     `;
   }
 
   const rSym = RANK_SYMBOL[card.rank] || card.rank;
   const sSym = card.suit ? (SUIT_SYMBOL[card.suit] || '') : '';
-  const bottomHtml = isPinella
-    ? `<span class="pin-badge">${compact ? 'P' : 'PIN'}</span>`
-    : (!compact ? `<span class="card-bottom-rank">${esc(rSym)}</span>` : '');
 
   return `
     <div class="${cls}" ${attrs}>
@@ -672,7 +679,12 @@ function renderCardHtml(card, opts = {}) {
         <span class="card-suit-sm">${esc(sSym)}</span>
       </div>
       ${!compact ? `<div class="card-center">${esc(sSym)}</div>` : ''}
-      ${bottomHtml}
+      ${!compact ? `
+        <div class="card-corner-bottom">
+          <span class="card-rank">${esc(rSym)}</span>
+          <span class="card-suit-sm">${esc(sSym)}</span>
+        </div>
+      ` : ''}
     </div>
   `;
 }
@@ -1393,33 +1405,40 @@ function renderGameTable() {
       </div>
 
       <div class="table-center">
-        <div class="piles-panel">
+        <div class="solitaire-piles-row">
           <div class="pile-slot">
+            <span class="pile-label">Mazzo</span>
             <div class="card-back ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-deck"' : ''}>
               <div class="card-back-inner">
                 <span class="card-back-count">${g.drawPileCount}</span>
-                <span class="card-back-label">Mazzo</span>
               </div>
             </div>
-            <span class="pile-label">Mazzo</span>
           </div>
 
-          <div class="pile-slot">
-            <span class="field-label" style="margin:0;color:#e8f0e4">Pozzetti</span>
+          <div class="pile-slot discard-slot">
+            <div class="discard-header">
+              <span class="pile-label">Scarti (${g.discardPile.length})</span>
+              <button class="felt-toggle-btn ${state.discardViewMode === 'TOP' ? 'active' : ''}" data-action="set-discard-view" data-mode="TOP">Solo ultima</button>
+              <button class="felt-toggle-btn ${state.discardViewMode === 'ALL' ? 'active' : ''}" data-action="set-discard-view" data-mode="ALL">Vedi tutti</button>
+            </div>
+            ${!topDiscard ? '<div class="empty-discard">Vuoto</div>' : (
+              state.discardViewMode === 'ALL'
+                ? `<div class="discard-fan ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
+                    ${g.discardPile.map((c) => renderCardHtml(c, { pileTop: true })).join('')}
+                  </div>`
+                : `<div class="discard-wrap ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
+                    ${renderCardHtml(topDiscard, { pileTop: true })}
+                    <span class="discard-count-badge ${canDraw ? 'active' : ''}">${g.discardPile.length}</span>
+                  </div>`
+            )}
+          </div>
+
+          <div class="pile-slot pots-area">
+            <span class="pile-label">Pozzetti</span>
             ${g.remainingPotSizes.length === 0
-              ? '<span class="pile-label">Tutti presi</span>'
-              : `<div class="pots-chips">${g.remainingPotSizes.map((sz) => `<span class="pot-chip ${sz === 18 ? 'solo-18' : ''}">${sz}</span>`).join('')}</div>`}
+              ? '<span class="pile-label" style="opacity:0.7">Tutti presi</span>'
+              : `<div class="pots-chips">${g.remainingPotSizes.map((sz) => `<div class="pot-mini-card ${sz === 18 ? 'solo-18' : ''}">${sz}</div>`).join('')}</div>`}
             ${soloPlayer ? `<span class="solo-tag">Solo: ${esc(soloPlayer.name)}</span>` : ''}
-          </div>
-
-          <div class="pile-slot">
-            ${topDiscard ? `
-              <div class="discard-wrap ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
-                ${renderCardHtml(topDiscard, { pileTop: true })}
-                <span class="discard-count-badge ${canDraw ? 'active' : ''}">${g.discardPile.length}</span>
-              </div>
-            ` : '<div class="empty-discard">Vuoto</div>'}
-            <span class="pile-label">Scarti</span>
           </div>
         </div>
 
@@ -1754,6 +1773,12 @@ document.addEventListener('click', (e) => {
 
     case 'toggle-sort':
       state.sortMode = state.sortMode === 'SUIT' ? 'RANK' : 'SUIT';
+      render();
+      break;
+
+    case 'set-discard-view':
+      state.discardViewMode = el.dataset.mode === 'ALL' ? 'ALL' : 'TOP';
+      localStorage.setItem('burraco_discard_view', state.discardViewMode);
       render();
       break;
 

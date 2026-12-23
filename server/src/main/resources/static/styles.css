@@ -900,25 +900,26 @@ body:-webkit-full-screen,
 }
 
 /* =========================================================
-   Game Table (Chess.com Player Strips + Tournament Board)
+   Game Table — Classic Windows Solitaire Green Baize Felt
    ========================================================= */
 .table-screen {
   width: 100%;
-  max-width: 1080px;
+  max-width: none;
   height: 100%;
-  margin: 0 auto;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  padding: calc(var(--safe-top) + 6px) calc(var(--safe-right) + 8px) calc(var(--safe-bottom) + 6px) calc(var(--safe-left) + 8px);
+  background: radial-gradient(ellipse at 50% 35%, #0e8a3e 0%, #076c2e 58%, #044f20 100%);
+  padding: calc(var(--safe-top) + 4px) calc(var(--safe-right) + 8px) calc(var(--safe-bottom) + 6px) calc(var(--safe-left) + 8px);
   gap: 6px;
   overflow: hidden;
 }
 
 .hud {
-  background: var(--bg-nav);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  padding: 5px 10px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 4px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -928,15 +929,15 @@ body:-webkit-full-screen,
 }
 
 .hud-info { min-width: 0; flex: 1; }
-.hud-title { color: var(--text); font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hud-scores { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-title { color: #ffffff; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-scores { color: #d8f0dc; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .chat-popover {
   position: absolute;
   top: 44px;
   right: 40px;
-  background: var(--bg-nav);
-  border: 1px solid var(--border);
+  background: #14331f;
+  border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 8px;
   padding: 6px;
   display: flex;
@@ -949,28 +950,30 @@ body:-webkit-full-screen,
 .chat-option {
   background: transparent;
   border: none;
-  color: var(--text);
+  color: #fff;
   text-align: left;
   padding: 8px 10px;
   font-size: 13px;
   border-radius: 6px;
   cursor: pointer;
 }
-.chat-option:hover { background: var(--bg-elevated); }
+.chat-option:hover { background: rgba(255, 255, 255, 0.12); }
 
-/* Chess.com style player strips with digital clock */
+/* Opponent seats across top edge of felt */
 .opponents-row {
   display: flex;
-  gap: 8px;
+  justify-content: center;
+  gap: 10px;
   overflow-x: auto;
   flex-shrink: 0;
+  padding: 2px 4px;
 }
 
 .player-strip {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, 0.30);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 7px;
-  padding: 5px 8px;
+  padding: 4px 9px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -978,205 +981,297 @@ body:-webkit-full-screen,
 }
 
 .player-strip.active {
-  border-color: var(--chess-green);
+  background: rgba(255, 232, 130, 0.2);
+  border: 1.5px solid #ffd54f;
+  box-shadow: 0 0 10px rgba(255, 213, 79, 0.35);
 }
 
 .opp-meta { min-width: 0; }
-.opp-role { font-size: 9px; font-weight: 800; color: var(--text-muted); letter-spacing: 0.3px; }
-.opp-role.partner { color: var(--chess-green); }
-.opp-name { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.opp-role { font-size: 9px; font-weight: 800; color: #c7e6cb; letter-spacing: 0.3px; }
+.opp-role.partner { color: #9effa9; }
+.opp-name { font-size: 12px; font-weight: 700; white-space: nowrap; color: #fff; display: flex; align-items: center; gap: 5px; }
 .opp-count {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  border-radius: 4px;
-  padding: 2px 6px;
+  background: #ffffff;
+  color: #111111;
+  border: 1px solid #333;
+  border-radius: 3px;
+  padding: 1px 6px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 900;
 }
 
-/* Signature Chess.com digital clock box */
+/* Compact clock box */
 .clock-box {
-  background: var(--bg-nav);
-  color: var(--text-secondary);
+  background: rgba(0, 0, 0, 0.45);
+  color: #e6f4e8;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
   font-weight: 800;
-  padding: 4px 8px;
-  border-radius: 5px;
+  padding: 3px 8px;
+  border-radius: 4px;
   min-width: 48px;
   text-align: center;
   flex-shrink: 0;
 }
 .clock-box.active {
   background: #ffffff;
-  color: #211f1d;
+  color: #111111;
 }
 .clock-box.urgent {
   background: var(--danger);
   color: #ffffff;
 }
 
-/* Tournament green board surface */
+/* Open felt table surface (classic Solitaire look — no heavy dark wrappers) */
 .table-center {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: linear-gradient(180deg, var(--board-green) 0%, var(--board-green-dark) 100%);
-  border: 2px solid var(--bg-panel);
-  border-radius: 10px;
-  padding: 10px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
-.piles-panel {
-  background: rgba(33, 31, 29, 0.36);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 10px;
-  padding: 10px 12px;
+.solitaire-piles-row {
   display: flex;
-  align-items: center;
-  justify-content: space-evenly;
-  gap: 10px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 4px 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
 }
 
 .pile-slot {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-}
-
-.pile-label { font-size: 11px; color: #e8f0e4; font-weight: 700; }
-
-.pots-chips {
-  display: flex;
   gap: 5px;
 }
 
-.pot-chip {
-  background: var(--bg-panel);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 4px 9px;
-  font-size: 13px;
-  font-weight: 800;
+.discard-slot {
+  flex: 1;
+  min-width: 140px;
+  align-items: flex-start;
 }
 
-.pot-chip.solo-18 {
-  background: var(--gold);
-  color: #1e1b18;
+.discard-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pile-label {
+  font-size: 11px;
+  color: #e8f7ea;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.felt-toggle-btn {
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.felt-toggle-btn:hover { background: rgba(0, 0, 0, 0.5); }
+.felt-toggle-btn.active {
+  background: #ffffff;
+  color: #0b5a27;
+  border-color: #ffffff;
+}
+
+.pots-area {
+  margin-left: auto;
+  align-items: center;
+}
+
+.pots-chips {
+  display: flex;
+  gap: 8px;
+}
+
+.pot-mini-card {
+  width: 44px;
+  height: 62px;
+  border-radius: 5px;
+  border: 2px solid #ffffff;
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.22) 0 3px, transparent 3px 7px),
+    repeating-linear-gradient(-45deg, rgba(255,255,255,0.22) 0 3px, transparent 3px 7px),
+    #1b4fa3;
+  box-shadow: 2px 2px 0 #dcdcdc, 3px 3px 0 #1b4fa3, 4px 5px 8px rgba(0,0,0,0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 900;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.85);
+}
+.pot-mini-card.solo-18 {
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.25) 0 3px, transparent 3px 7px),
+    repeating-linear-gradient(-45deg, rgba(255,255,255,0.25) 0 3px, transparent 3px 7px),
+    #b8292f;
+  box-shadow: 2px 2px 0 #dcdcdc, 3px 3px 0 #b8292f, 4px 5px 8px rgba(0,0,0,0.42);
 }
 
 .solo-tag {
   font-size: 10px;
   font-weight: 800;
   color: #ffe08a;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
 }
 
-.discard-wrap { position: relative; cursor: default; }
+.discard-wrap { position: relative; cursor: default; display: inline-flex; }
 .discard-wrap.clickable { cursor: pointer; }
+
+.discard-fan {
+  display: flex;
+  align-items: flex-start;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 2px 4px 4px 2px;
+  cursor: default;
+}
+.discard-fan.clickable { cursor: pointer; }
+.discard-fan .card + .card {
+  margin-left: -34px;
+}
 
 .discard-count-badge {
   position: absolute;
   top: -5px;
-  right: -5px;
-  background: var(--bg-panel);
-  color: var(--text);
-  border-radius: 5px;
-  padding: 1px 6px;
+  right: -6px;
+  background: #111111;
+  color: #ffffff;
+  border-radius: 4px;
+  padding: 1px 5px;
   font-size: 10px;
   font-weight: 800;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid #fff;
 }
 .discard-count-badge.active {
-  background: var(--gold);
-  color: #1e1b18;
-  border-color: var(--gold);
+  background: #ffd54f;
+  color: #111111;
+  border-color: #111111;
 }
 
 .empty-discard {
-  width: 56px;
-  height: 80px;
-  border-radius: 7px;
-  background: rgba(33, 31, 29, 0.45);
-  border: 1px dashed rgba(255, 255, 255, 0.35);
+  width: 60px;
+  height: 88px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.16);
+  border: 2px dashed rgba(255, 255, 255, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 10px;
-  color: #e8f0e4;
+  color: #e8f7ea;
+  font-weight: 700;
 }
 
-/* Playing Cards */
+/* Classic Windows Solitaire Blue Cross-Hatch Deck Back */
 .card-back {
-  width: 56px;
-  height: 80px;
-  border-radius: 7px;
-  background: var(--card-back);
-  border: 1.5px solid rgba(255, 253, 247, 0.9);
+  width: 60px;
+  height: 88px;
+  border-radius: 5px;
+  background: #ffffff;
+  border: 1px solid #222222;
   padding: 4px;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: 2px 2px 0 #e6e6e6, 3px 3px 0 #333333, 4px 5px 8px rgba(0, 0, 0, 0.45);
   cursor: default;
 }
 .card-back.clickable {
   cursor: pointer;
-  border: 2px solid var(--gold);
-  box-shadow: 0 0 12px rgba(245, 166, 35, 0.55);
+  border: 2px solid #ffd54f;
+  box-shadow: 0 0 14px rgba(255, 213, 79, 0.7), 2px 2px 0 #e6e6e6, 4px 5px 8px rgba(0, 0, 0, 0.45);
 }
 
 .card-back-inner {
   width: 100%;
   height: 100%;
-  border-radius: 4px;
-  background: var(--card-back-pattern);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 3px;
+  border: 1px solid #163c7c;
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.34) 0 2px, transparent 2px 6px),
+    repeating-linear-gradient(-45deg, rgba(255,255,255,0.34) 0 2px, transparent 2px 6px),
+    #1b4fa3;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
-.card-back-count { color: var(--ivory); font-size: 16px; font-weight: 800; line-height: 1; }
-.card-back-label { color: #e2f1d6; font-size: 9px; font-weight: 700; margin-top: 2px; }
+.card-back-count {
+  color: #ffffff;
+  background: rgba(11, 44, 102, 0.78);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.1;
+}
 
+/* Classic Windows Solitaire Playing Cards (NO Pinella markers!) */
 .card {
   position: relative;
-  width: 60px;
-  height: 88px;
-  border-radius: 7px;
-  background: var(--ivory);
-  border: 1px solid #d5cfc0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
-  padding: 4px 5px;
+  width: 64px;
+  height: 92px;
+  border-radius: 5px;
+  background: #ffffff;
+  border: 1px solid #2a2a2a;
+  box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.42);
+  padding: 3px 4px;
   flex-shrink: 0;
   user-select: none;
   cursor: pointer;
+  font-family: Georgia, "Times New Roman", serif;
   transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 
-.card.red { color: var(--suit-red); }
-.card.black { color: var(--suit-black); }
-.card.joker { color: var(--wildcard-purple); border-color: rgba(106, 27, 154, 0.7); }
-.card.pinella { border-color: rgba(0, 105, 92, 0.75); }
+.card.red { color: #d40000; }
+.card.black { color: #111111; }
+.card.joker {
+  color: #b71c1c;
+  border: 1.5px solid #8a6d1b;
+  background: linear-gradient(180deg, #fffef8 0%, #fff6da 100%);
+}
 
 .card.selected {
-  transform: translateY(-13px);
-  border: 2.5px solid var(--chess-green);
-  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.48);
-  z-index: 5;
+  transform: translateY(-16px);
+  border: 2px solid #ffd54f;
+  box-shadow: 0 12px 18px rgba(0, 0, 0, 0.5), 0 0 8px rgba(255, 213, 79, 0.7);
+  z-index: 6;
 }
 
 .card-corner {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  line-height: 0.98;
+  align-items: center;
+  align-self: flex-start;
+  line-height: 0.94;
 }
-.card-rank { font-size: 15px; font-weight: 900; }
+
+.card-corner-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: flex-end;
+  line-height: 0.94;
+  transform: rotate(180deg);
+}
+
+.card-rank { font-size: 16px; font-weight: 900; }
 .card-suit-sm { font-size: 12px; font-weight: 700; }
 
 .card-center {
@@ -1184,82 +1279,121 @@ body:-webkit-full-screen,
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  font-size: 24px;
-  opacity: 0.92;
+  font-size: 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
   line-height: 1;
+  pointer-events: none;
 }
 
-.card-joker-label { font-size: 8px; font-weight: 900; letter-spacing: 0.4px; margin-top: 2px; }
-.card-bottom-rank { align-self: flex-end; font-size: 11px; font-weight: 700; opacity: 0.65; line-height: 1; }
-.pin-badge { align-self: flex-end; background: var(--pinella-teal); color: #fff; font-size: 8px; font-weight: 800; padding: 1px 4px; border-radius: 3px; line-height: 1.2; }
+.card-joker-label {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #8a1515;
+  margin-top: 2px;
+}
 
-.card.compact { width: 42px; height: 60px; border-radius: 5px; padding: 2px 3px; cursor: inherit; }
-.card.compact .card-rank { font-size: 12px; }
+.card.compact {
+  width: 44px;
+  height: 64px;
+  border-radius: 4px;
+  padding: 2px 3px;
+  cursor: inherit;
+}
+.card.compact .card-rank { font-size: 13px; }
 .card.compact .card-suit-sm { font-size: 10px; }
-.card.compact .card-center { font-size: 16px; }
-.card.compact .pin-badge { font-size: 7px; padding: 1px 2px; }
-.card.pile-top { width: 56px; height: 80px; cursor: inherit; }
+.card.compact .card-center { font-size: 18px; }
+.card.compact .card-corner-bottom { display: none; }
 
-/* Melds */
+.card.pile-top {
+  width: 60px;
+  height: 88px;
+  cursor: inherit;
+}
+.card.pile-top .card-center { font-size: 24px; }
+
+/* Open felt meld zones (classic Solitaire cascades) */
 .melds-section {
-  background: rgba(33, 31, 29, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 9px;
-  padding: 8px;
+  background: rgba(0, 0, 0, 0.12);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 6px 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
-.melds-section.attachable { border-color: var(--gold); }
+.melds-section.attachable {
+  background: rgba(255, 213, 79, 0.1);
+  border: 1px solid rgba(255, 213, 79, 0.65);
+}
 
-.melds-title { font-size: 11px; font-weight: 800; color: #f1f5ee; }
-.melds-empty { font-size: 11px; color: rgba(255, 255, 255, 0.68); padding: 4px 0; }
-.melds-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.melds-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #eaf7ec;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.melds-empty {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+  padding: 2px 0;
+}
+.melds-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 3px;
+}
 
 .meld-box {
-  background: rgba(33, 31, 29, 0.48);
+  background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 6px;
+  border-radius: 6px;
+  padding: 3px 4px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
-.meld-box.attachable { border: 1.5px solid var(--gold); cursor: pointer; }
+.meld-box.attachable {
+  border: 1.5px solid #ffd54f;
+  background: rgba(255, 213, 79, 0.16);
+  cursor: pointer;
+}
 .meld-meta { display: flex; align-items: center; gap: 6px; min-height: 15px; }
 
-.burraco-badge { color: #fff; font-size: 9px; font-weight: 800; padding: 1px 6px; border-radius: 4px; }
+.burraco-badge { color: #fff; font-size: 9px; font-weight: 800; padding: 1px 6px; border-radius: 3px; }
 .burraco-badge.CLEAN { background: var(--burraco-clean); }
 .burraco-badge.SEMI_CLEAN { background: var(--burraco-semi); }
 .burraco-badge.DIRTY { background: var(--burraco-dirty); }
 .attach-hint { color: #ffe08a; font-size: 10px; font-weight: 800; }
 
 .meld-cards { display: flex; align-items: flex-start; }
-.meld-cards .card + .card { margin-left: -18px; }
+.meld-cards .card + .card { margin-left: -20px; }
 
-/* Hint, Action Bar & Hand Tray */
+/* Hint, Action Bar & Hand Tray directly on felt */
 .status-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 2px;
+  padding: 0 4px;
   flex-shrink: 0;
 }
 
 .hint-banner {
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: #d7ebd9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hint-banner.my-turn { color: var(--chess-green); }
+.hint-banner.my-turn { color: #ffe08a; }
 
 .action-bar {
   display: flex;
@@ -1271,21 +1405,21 @@ body:-webkit-full-screen,
 .action-bar .btn-tool { padding: 9px 10px; font-size: 12px; border-radius: 7px; }
 
 .hand-tray {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 18px 12px 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 20px 12px 10px;
   overflow-x: auto;
   display: flex;
   align-items: flex-end;
   flex-shrink: 0;
   -webkit-overflow-scrolling: touch;
 }
-.hand-tray .card + .card { margin-left: -14px; }
+.hand-tray .card + .card { margin-left: -18px; }
 
 @media (min-width: 720px) {
   .hand-tray { justify-content: center; }
-  .hand-tray .card + .card { margin-left: -6px; }
+  .hand-tray .card + .card { margin-left: -8px; }
 }
 
 /* Modal */
