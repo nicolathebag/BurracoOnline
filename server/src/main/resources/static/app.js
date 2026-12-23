@@ -53,9 +53,9 @@ const BURRACO_META = {
 };
 
 const MODES = [
-  { id: 'ONE_VS_ONE', title: '1 vs 1', short: '1v1', count: 2, sub: 'Duello classico • 2 pozzetti da 11 carte' },
-  { id: 'TWO_VS_TWO', title: '2 vs 2', short: '2v2', count: 4, sub: 'Partita a coppie • Giochi e pozzetto condivisi' },
-  { id: 'THREE_PLAYERS', title: '3 Giocatori (FIBUR 18+11)', short: '3P', count: 3, sub: 'Il primo prende 18 carte e gioca da solo contro gli altri due alleati' }
+  { id: 'ONE_VS_ONE', title: '1 vs 1', short: '1v1', count: 2, sub: '2 pozzetti da 11' },
+  { id: 'TWO_VS_TWO', title: '2 vs 2', short: '2v2', count: 4, sub: 'A coppie' },
+  { id: 'THREE_PLAYERS', title: '3 Giocatori', short: '3P', count: 3, sub: 'FIBUR 18+11' }
 ];
 
 const QUICK_PHRASES = [
@@ -70,30 +70,52 @@ const QUICK_PHRASES = [
 const urlParams = new URLSearchParams(window.location.search);
 const initialJoin = (urlParams.get('join') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 
+function isCurrentlyFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function isFullscreenSupported() {
+  const el = document.documentElement;
+  return Boolean(el.requestFullscreen || el.webkitRequestFullscreen);
+}
+
+function isStandalonePwa() {
+  return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
 const state = {
   screen: 'HOME', // HOME | MATCHMAKING | ROOM_LOBBY | GAME_TABLE
+  mobileTab: 'TABLES', // TABLES | PLAY
   nickname: localStorage.getItem('burraco_nickname') || 'Giocatore',
   playerId: localStorage.getItem('burraco_player_id') || null,
   selectedMode: 'ONE_VS_ONE',
   selectedTargetScore: 1005,
+  tableNameInput: '',
+  tableIsPublic: true,
+  lobbyFilterMode: 'ALL',
+  openTables: [],
   joinCode: initialJoin,
   inviteCodeFromUrl: initialJoin,
-  connectionStatus: 'disconnected', // disconnected | connecting | connected | error
+  invitePreview: null, // null | { ...OpenTableInfo } | 'not_found'
+  connectionStatus: 'disconnected',
   matchmaking: null,
   room: null,
   game: null,
   selectedCardIds: new Set(),
-  sortMode: 'SUIT', // SUIT | RANK
+  sortMode: 'SUIT',
   chatOpen: false,
   toast: null,
   installPrompt: null,
-  pendingAutoFillBots: false
+  pendingAutoFillBots: false,
+  isFullscreen: isCurrentlyFullscreen()
 };
 
 let ws = null;
 let toastTimer = null;
 let slowConnectTimer = null;
+let reconnectTimer = null;
 let pendingActionAfterOpen = null;
+let manualClose = false;
 
 function esc(value) {
   return String(value ?? '')
@@ -104,6 +126,29 @@ function esc(value) {
     .replaceAll("'", '&#39;');
 }
 
+function initialsOf(name) {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function avatarColorClass(name) {
+  let hash = 0;
+  const s = String(name || '');
+  for (let i = 0; i < s.length; i++) {
+    hash = (hash * 31 + s.charCodeAt(i)) | 0;
+  }
+  return `c${Math.abs(hash) % 5}`;
+}
+
+function formatClock(seconds) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
 function modeInfo(modeId) {
   return MODES.find((m) => m.id === modeId) || MODES[0];
 }
@@ -111,6 +156,77 @@ function modeInfo(modeId) {
 function wsUrl() {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws`;
+}
+
+function getInviteUrl(roomCode) {
+  return `${window.location.origin}/?join=${encodeURIComponent(roomCode)}`;
+}
+
+function clearJoinParamFromUrl() {
+  state.inviteCodeFromUrl = '';
+  state.invitePreview = null;
+  if (window.location.search.includes('join=')) {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+}
+
+function copyTextReliable(text, successMsg) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text)
+      .then(() => showToast(successMsg))
+      .catch(() => fallbackCopyText(text, successMsg));
+  } else {
+    fallbackCopyText(text, successMsg);
+  }
+}
+
+function fallbackCopyText(text, successMsg) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast(successMsg);
+  } catch {
+    showToast(text);
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+
+function shareInviteLink(room) {
+  const url = getInviteUrl(room.roomCode);
+  const title = room.tableName || `Tavolo ${room.roomCode}`;
+  const text = `Siediti al mio tavolo di Burraco Online (${modeInfo(room.mode).short}): ${title}`;
+  if (navigator.share) {
+    navigator.share({ title: 'Burraco Online', text, url })
+      .catch((err) => {
+        if (err && err.name !== 'AbortError') {
+          copyTextReliable(url, 'Link di invito copiato!');
+        }
+      });
+  } else {
+    copyTextReliable(url, 'Link di invito copiato!');
+  }
+}
+
+function loadInvitePreview(code) {
+  if (!code) return;
+  fetch(`/api/tables/${encodeURIComponent(code)}`)
+    .then((res) => (res.ok ? res.json() : 'not_found'))
+    .then((data) => {
+      if (state.inviteCodeFromUrl === code) {
+        state.invitePreview = data;
+        if (state.screen === 'HOME') render();
+      }
+    })
+    .catch(() => {
+      // Keep invite card usable even if preview fetch fails transiently
+    });
 }
 
 function showToast(message) {
@@ -131,6 +247,45 @@ function renderToast() {
   host.innerHTML = state.toast ? `<div class="toast">${esc(state.toast)}</div>` : '';
 }
 
+async function toggleFullscreen() {
+  try {
+    if (isCurrentlyFullscreen()) {
+      if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+      return;
+    }
+
+    if (isFullscreenSupported()) {
+      const el = document.documentElement;
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+      return;
+    }
+
+    if (isStandalonePwa()) {
+      showToast('Sei già a schermo intero in modalità PWA');
+    } else {
+      showToast('Su iPhone tocca Condividi → Aggiungi alla schermata Home per lo schermo intero');
+    }
+  } catch {
+    showToast('Impossibile attivare lo schermo intero');
+  }
+}
+
+function handleFullscreenChange() {
+  state.isFullscreen = isCurrentlyFullscreen();
+  render();
+}
+
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
 function sendRaw(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(obj));
@@ -139,18 +294,28 @@ function sendRaw(obj) {
   return false;
 }
 
-function connectAndRun(action) {
+function sendAuth() {
   const nick = state.nickname.trim() || 'Giocatore';
   state.nickname = nick;
   localStorage.setItem('burraco_nickname', nick);
+  sendRaw({ type: 'auth', nickname: nick, existingPlayerId: state.playerId });
+}
+
+function ensureConnected(onOpenAction = null) {
+  clearTimeout(reconnectTimer);
+  manualClose = false;
 
   if (ws && ws.readyState === WebSocket.OPEN) {
-    sendRaw({ type: 'auth', nickname: nick, existingPlayerId: state.playerId });
-    action();
+    if (onOpenAction) {
+      sendAuth();
+      onOpenAction();
+    }
     return;
   }
 
-  pendingActionAfterOpen = action;
+  if (onOpenAction) {
+    pendingActionAfterOpen = onOpenAction;
+  }
   if (ws && ws.readyState === WebSocket.CONNECTING) {
     return;
   }
@@ -160,7 +325,7 @@ function connectAndRun(action) {
 
   clearTimeout(slowConnectTimer);
   slowConnectTimer = setTimeout(() => {
-    if (state.connectionStatus === 'connecting') {
+    if (state.connectionStatus === 'connecting' && pendingActionAfterOpen) {
       showToast('Connessione al server... (su Render Free il primo avvio richiede ~50s)');
     }
   }, 3000);
@@ -171,7 +336,7 @@ function connectAndRun(action) {
   socket.onopen = () => {
     clearTimeout(slowConnectTimer);
     state.connectionStatus = 'connected';
-    sendRaw({ type: 'auth', nickname: state.nickname, existingPlayerId: state.playerId });
+    sendAuth();
     if (pendingActionAfterOpen) {
       const fn = pendingActionAfterOpen;
       pendingActionAfterOpen = null;
@@ -193,7 +358,6 @@ function connectAndRun(action) {
   socket.onerror = () => {
     clearTimeout(slowConnectTimer);
     state.connectionStatus = 'error';
-    showToast('Errore di connessione al server');
     render();
   };
 
@@ -205,6 +369,9 @@ function connectAndRun(action) {
         state.connectionStatus = 'disconnected';
       }
       render();
+      if (!manualClose) {
+        reconnectTimer = setTimeout(() => ensureConnected(), 3500);
+      }
     }
   };
 }
@@ -217,6 +384,11 @@ function handleServerMessage(msg) {
       localStorage.setItem('burraco_player_id', msg.playerId);
       localStorage.setItem('burraco_nickname', msg.nickname);
       render();
+      break;
+
+    case 'open_tables':
+      state.openTables = Array.isArray(msg.tables) ? msg.tables : [];
+      if (state.screen === 'HOME') render();
       break;
 
     case 'matchmaking_status':
@@ -232,6 +404,9 @@ function handleServerMessage(msg) {
     case 'room_updated':
       state.room = msg.room;
       state.matchmaking = null;
+      if (state.inviteCodeFromUrl) {
+        clearJoinParamFromUrl();
+      }
       if (state.pendingAutoFillBots && !msg.room.gameStarted && msg.room.hostPlayerId === state.playerId) {
         state.pendingAutoFillBots = false;
         sendRaw({ type: 'fill_bots_and_start' });
@@ -248,6 +423,7 @@ function handleServerMessage(msg) {
       state.game = null;
       state.selectedCardIds.clear();
       state.chatOpen = false;
+      sendRaw({ type: 'list_open_tables' });
       render();
       break;
 
@@ -340,82 +516,267 @@ function renderCardHtml(card, opts = {}) {
   `;
 }
 
-function renderHome() {
-  const statusMap = {
-    connected: 'Connesso al server',
-    connecting: 'Connessione in corso...',
-    error: 'Errore di connessione',
-    disconnected: 'Pronto (si connette all\'avvio partita)'
-  };
-  const mode = modeInfo(state.selectedMode);
+function renderOpenTablesPanel() {
+  const filtered = state.lobbyFilterMode === 'ALL'
+    ? state.openTables
+    : state.openTables.filter((t) => t.mode === state.lobbyFilterMode);
+
+  const filters = [
+    { id: 'ALL', label: 'Tutti' },
+    { id: 'ONE_VS_ONE', label: '1v1' },
+    { id: 'TWO_VS_TWO', label: '2v2' },
+    { id: 'THREE_PLAYERS', label: '3P' }
+  ];
 
   return `
-    <div class="screen screen-scroll">
-      <div class="brand-row">
-        <div class="brand-left">
-          <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco Online" />
-          <div>
-            <h1 class="brand-title">Burraco Online</h1>
-            <p class="brand-sub">1 vs 1 • 2 vs 2 • 3 Giocatori FIBUR</p>
-          </div>
-        </div>
-        ${state.installPrompt ? '<button class="btn btn-outline-gold btn-sm" data-action="install-pwa">Installa</button>' : ''}
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Tavoli Aperti <span class="count-pill ${state.openTables.length ? '' : 'muted'}">${state.openTables.length}</span></h2>
+        <button class="btn btn-outline btn-sm" data-action="refresh-tables">Aggiorna</button>
       </div>
 
-      ${state.inviteCodeFromUrl ? `
-        <div class="invite-banner">
-          <span>Invito stanza: <strong>${esc(state.inviteCodeFromUrl)}</strong></span>
-          <button class="btn btn-gold btn-sm" data-action="join-room">Entra ora</button>
-        </div>
-      ` : ''}
+      <div class="filter-row">
+        ${filters.map((f) => `
+          <button class="filter-pill ${state.lobbyFilterMode === f.id ? 'active' : ''}" data-action="filter-tables" data-filter="${f.id}">${f.label}</button>
+        `).join('')}
+      </div>
 
-      <div class="panel">
+      ${filtered.length === 0 ? `
+        <div class="empty-lobby">
+          <div class="empty-lobby-title">Nessun tavolo in attesa</div>
+          <div class="empty-lobby-sub">Crea un tavolo pubblico qui a fianco e aspetta che gli ospiti si siedano!</div>
+        </div>
+      ` : `
+        <div class="tables-list">
+          ${filtered.map((t) => {
+            const m = modeInfo(t.mode);
+            const dots = Array.from({ length: t.maxPlayers }, (_, i) =>
+              `<span class="seat-dot ${i < t.seatedCount ? 'filled' : ''}"></span>`
+            ).join('');
+            return `
+              <div class="table-row">
+                <div class="avatar-sq ${avatarColorClass(t.hostName)}">${esc(initialsOf(t.hostName))}</div>
+                <div class="table-row-info">
+                  <div class="table-row-name">${esc(t.tableName)}</div>
+                  <div class="table-row-meta">
+                    <span class="mode-badge">${esc(m.short)}</span>
+                    <span>${t.targetScore} pt</span>
+                    <span class="seat-dots" title="${t.seatedCount}/${t.maxPlayers} giocatori">${dots}</span>
+                    <span>${t.seatedCount}/${t.maxPlayers}</span>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-sm" data-action="join-open-table" data-code="${esc(t.roomCode)}">Siediti</button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderCreateTablePanel() {
+  const mode = modeInfo(state.selectedMode);
+  return `
+    <div class="panel form-stack">
+      <div class="panel-header" style="margin-bottom:0">
+        <h2 class="panel-title">Gioca Online</h2>
+      </div>
+
+      <div>
         <label class="field-label" for="nickname-input">Il tuo Nickname</label>
         <input id="nickname-input" class="input" type="text" maxlength="18" value="${esc(state.nickname)}" placeholder="Il tuo nome" />
-        <div class="conn-pill">
-          <span class="conn-dot ${state.connectionStatus}"></span>
-          <span>${esc(statusMap[state.connectionStatus] || '')}</span>
+      </div>
+
+      <div>
+        <span class="field-label">Modalità</span>
+        <div class="mode-grid">
+          ${MODES.map((m) => `
+            <button class="mode-tile ${state.selectedMode === m.id ? 'selected' : ''}" data-action="select-mode" data-mode="${m.id}">
+              <div class="mode-tile-title">${esc(m.short)}</div>
+              <div class="mode-tile-sub">${esc(m.sub)}</div>
+            </button>
+          `).join('')}
         </div>
       </div>
 
-      <h2 class="section-label">Scegli Modalità</h2>
-      <div class="mode-list">
-        ${MODES.map((m) => `
-          <button class="mode-card ${state.selectedMode === m.id ? 'selected' : ''}" data-action="select-mode" data-mode="${m.id}">
-            <div>
-              <div class="mode-card-title">${esc(m.title)}</div>
-              <div class="mode-card-sub">${esc(m.sub)}</div>
-            </div>
-            <span class="mode-radio"></span>
-          </button>
-        `).join('')}
+      <div>
+        <span class="field-label">Traguardo punti</span>
+        <div class="seg-row">
+          ${[1005, 2005].map((pt) => `
+            <button class="seg-btn ${state.selectedTargetScore === pt ? 'selected' : ''}" data-action="select-score" data-score="${pt}">${pt} pt</button>
+          `).join('')}
+        </div>
       </div>
 
-      <div class="chips-row">
-        <span class="muted">Traguardo punti:</span>
-        ${[1005, 2005].map((pt) => `
-          <button class="chip ${state.selectedTargetScore === pt ? 'selected' : ''}" data-action="select-score" data-score="${pt}">${pt} pt</button>
-        `).join('')}
+      <div>
+        <label class="field-label" for="table-name-input">Nome tavolo (opzionale)</label>
+        <input id="table-name-input" class="input" type="text" maxlength="28" value="${esc(state.tableNameInput)}" placeholder="Es. Tavolo di ${esc(state.nickname)}" />
       </div>
 
-      <button class="btn btn-gold btn-full" data-action="quick-match">
-        ▶ Partita Veloce Online (${esc(mode.short)})
+      <div>
+        <span class="field-label">Visibilità tavolo</span>
+        <div class="seg-row">
+          <button class="seg-btn ${state.tableIsPublic ? 'selected' : ''}" data-action="set-visibility" data-public="true">Pubblico (in lobby + link)</button>
+          <button class="seg-btn ${!state.tableIsPublic ? 'selected' : ''}" data-action="set-visibility" data-public="false">Solo tramite link</button>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-full" data-action="create-room">
+        Crea Tavolo (${esc(mode.short)})
       </button>
 
-      <button class="btn btn-outline-gold btn-full" data-action="create-room">
-        Crea Stanza Privata
+      <button class="btn btn-secondary btn-full" data-action="quick-match">
+        Partita Veloce (${esc(mode.short)})
       </button>
 
-      <div class="join-row">
-        <input id="join-code-input" class="input" type="text" maxlength="6" value="${esc(state.joinCode)}" placeholder="CODICE STANZA" />
-        <button class="btn btn-surface" data-action="join-room">Entra</button>
-      </div>
+      <button class="btn btn-outline btn-full" data-action="play-bots">
+        Gioca Subito vs Bot (${esc(mode.short)})
+      </button>
 
       <hr class="divider" />
 
-      <button class="btn btn-outline btn-full" data-action="play-bots">
-        🤖 Gioca Subito vs Bot (${esc(mode.short)})
-      </button>
+      <div class="join-row">
+        <input id="join-code-input" class="input" type="text" maxlength="6" value="${esc(state.joinCode)}" placeholder="CODICE" />
+        <button class="btn btn-secondary" data-action="join-room">Entra</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderInviteCard() {
+  const code = state.inviteCodeFromUrl;
+  if (!code) return '';
+  const preview = state.invitePreview;
+  if (preview === 'not_found') {
+    return `
+      <div class="invite-card not-found">
+        <div class="invite-card-head">
+          <div>
+            <div class="invite-card-title">Tavolo ${esc(code)} non trovato o già iniziato</div>
+            <div class="invite-card-meta">Chiedi un nuovo link all'host oppure scegli un tavolo aperto qui sotto.</div>
+          </div>
+        </div>
+        <div class="invite-card-actions">
+          <button class="btn btn-outline btn-sm" data-action="dismiss-invite">Chiudi</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const hasInfo = preview && typeof preview === 'object';
+  const m = hasInfo ? modeInfo(preview.mode) : null;
+  const hostName = hasInfo ? preview.hostName : 'Host';
+
+  return `
+    <div class="invite-card">
+      <div class="invite-card-head">
+        <div class="avatar-sq ${avatarColorClass(hostName)}">${esc(initialsOf(hostName))}</div>
+        <div style="min-width:0;flex:1">
+          <div class="invite-card-title">${hasInfo ? esc(preview.tableName) : `Invito al tavolo ${esc(code)}`}</div>
+          <div class="invite-card-meta">
+            ${hasInfo ? `
+              <span class="mode-badge">${esc(m.short)}</span>
+              <span>${preview.targetScore} pt</span>
+              <span>${preview.seatedCount}/${preview.maxPlayers} seduti</span>
+              <span>Host: ${esc(preview.hostName)}</span>
+            ` : `<span>Codice tavolo: <strong>${esc(code)}</strong></span>`}
+          </div>
+        </div>
+      </div>
+      <div class="invite-card-actions">
+        <input id="invite-nickname-input" class="input" type="text" maxlength="18" value="${esc(state.nickname)}" placeholder="Il tuo nickname" />
+        <button class="btn btn-primary" data-action="join-invite">Siediti al Tavolo</button>
+        <button class="btn btn-outline btn-sm" data-action="dismiss-invite">Ignora</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderHome() {
+  const statusLabel = {
+    connected: 'Online',
+    connecting: 'Connessione...',
+    error: 'Errore rete',
+    disconnected: 'Offline'
+  }[state.connectionStatus] || 'Offline';
+
+  return `
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
+          <div>
+            <div class="brand-wordmark">Burraco<span>.it</span></div>
+            <div class="brand-sub">FIBUR 18+11</div>
+          </div>
+        </div>
+
+        <button class="nav-btn active" data-action="set-tab" data-tab="TABLES">
+          <span>Tavoli Aperti</span>
+          <span class="count-pill ${state.openTables.length ? '' : 'muted'}">${state.openTables.length}</span>
+        </button>
+        <button class="nav-btn" data-action="set-tab" data-tab="PLAY">
+          <span>Crea Tavolo</span>
+        </button>
+        <button class="nav-btn" data-action="quick-match">
+          <span>Partita Veloce</span>
+        </button>
+        <button class="nav-btn" data-action="play-bots">
+          <span>Gioca vs Bot</span>
+        </button>
+
+        <div class="sidebar-spacer"></div>
+
+        <div class="sidebar-user">
+          <div class="avatar-sq sm ${avatarColorClass(state.nickname)}">${esc(initialsOf(state.nickname))}</div>
+          <div style="min-width:0">
+            <div class="sidebar-user-name">${esc(state.nickname)}</div>
+            <div class="sidebar-user-status"><span class="conn-dot ${state.connectionStatus}"></span>${statusLabel}</div>
+          </div>
+        </div>
+
+        <button class="nav-btn ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen">
+          <span>${state.isFullscreen ? '⤡ Esci Schermo Intero' : '⛶ Schermo Intero'}</span>
+        </button>
+        ${state.installPrompt ? '<button class="nav-btn" data-action="install-pwa"><span>⬇ Installa PWA</span></button>' : ''}
+      </aside>
+
+      <header class="mobile-topbar">
+        <div class="brand-left">
+          <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
+          <div>
+            <div class="brand-wordmark">Burraco<span>.it</span></div>
+            <div class="brand-sub"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
+          </div>
+        </div>
+        <div class="brand-actions">
+          <button class="btn ${state.isFullscreen ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="toggle-fullscreen" aria-label="Schermo intero">${state.isFullscreen ? '⤡ Esci' : '⛶ Full'}</button>
+          ${state.installPrompt ? '<button class="btn btn-secondary btn-sm" data-action="install-pwa">Installa</button>' : ''}
+        </div>
+      </header>
+
+      <nav class="mobile-tabs">
+        <button class="mobile-tab ${state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">
+          Tavoli Aperti (${state.openTables.length})
+        </button>
+        <button class="mobile-tab ${state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY">
+          Crea / Gioca
+        </button>
+      </nav>
+
+      <main class="stage">
+        ${renderInviteCard()}
+
+        <div class="hub-grid">
+          <div class="hub-col ${state.mobileTab === 'TABLES' ? '' : 'mobile-hidden'}">
+            ${renderOpenTablesPanel()}
+          </div>
+          <div class="hub-col ${state.mobileTab === 'PLAY' ? '' : 'mobile-hidden'}">
+            ${renderCreateTablePanel()}
+          </div>
+        </div>
+      </main>
     </div>
   `;
 }
@@ -424,12 +785,12 @@ function renderMatchmaking() {
   const mm = state.matchmaking;
   const m = modeInfo(mm?.mode || state.selectedMode);
   return `
-    <div class="screen screen-center">
-      <div class="panel panel-gold mm-card">
+    <div class="centered-screen">
+      <div class="panel mm-card">
         <div class="spinner"></div>
-        <h2 class="mm-title">Ricerca giocatori...</h2>
-        <p class="mm-sub">Modalità: ${esc(m.title)}</p>
-        <p class="mm-count">${mm ? mm.waitingCount : 1} / ${mm ? mm.neededCount : m.count} pronti in coda</p>
+        <h2 class="modal-title">Ricerca giocatori...</h2>
+        <p class="modal-sub">Modalità: ${esc(m.title)}</p>
+        <p class="info-text">${mm ? mm.waitingCount : 1} / ${mm ? mm.neededCount : m.count} pronti in coda</p>
         <button class="btn btn-outline btn-full" data-action="cancel-matchmaking">Annulla</button>
       </div>
     </div>
@@ -442,65 +803,91 @@ function renderLobby() {
   const isHost = room.hostPlayerId === state.playerId;
   const isFull = room.seats.every((s) => Boolean(s.playerId));
   const m = modeInfo(room.mode);
+  const displayName = room.tableName || `Tavolo ${room.roomCode}`;
 
   return `
-    <div class="screen screen-scroll">
-      <div class="lobby-header">
-        <button class="btn-icon" data-action="leave" aria-label="Esci">←</button>
-        <div>
-          <h2 class="lobby-title">Stanza Privata</h2>
-          <p class="lobby-sub">${esc(m.title)} • Traguardo ${room.targetScore} pt</p>
-        </div>
-      </div>
+    <div class="shell">
+      <main class="stage">
+        <div class="lobby-wrap">
+          <div class="lobby-header">
+            <button class="btn-icon" data-action="leave" aria-label="Esci">←</button>
+            <div>
+              <h2 class="lobby-title">${esc(displayName)}</h2>
+              <p class="lobby-sub">${esc(m.title)} • Traguardo ${room.targetScore} pt</p>
+            </div>
+            <button class="btn-icon push-right ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" title="Schermo intero" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
+          </div>
 
-      <div class="panel panel-gold room-code-card">
-        <div>
-          <div class="field-label" style="margin-bottom:2px">Codice Stanza</div>
-          <div class="room-code-value">${esc(room.roomCode)}</div>
-        </div>
-        <div class="room-code-actions">
-          <button class="btn btn-outline-gold btn-sm" data-action="copy-code">Copia</button>
-          <button class="btn btn-gold btn-sm" data-action="copy-link">Invita</button>
-        </div>
-      </div>
-
-      ${room.mode === 'TWO_VS_TWO'
-        ? '<p class="info-text">Tocca un posto libero per scegliere la squadra (Squadra A o Squadra B).</p>'
-        : room.mode === 'THREE_PLAYERS'
-          ? '<p class="info-text">Regola ufficiale FIBUR: pozzetto da 18 carte per chi esaurisce per primo e alleanza tra gli altri due.</p>'
-          : ''}
-
-      <div class="seats-list">
-        ${room.seats.map((seat) => {
-          const isMe = seat.playerId === state.playerId;
-          const occupied = Boolean(seat.playerId);
-          const status = seat.isBot ? 'BOT' : (seat.connected ? 'ONLINE' : 'OFFLINE');
-          return `
-            <button class="seat-card ${isMe ? 'me' : ''}" data-action="swap-seat" data-seat="${seat.seatIndex}" ${isMe ? 'disabled' : ''}>
-              <div>
-                <div class="seat-team">${esc(seat.teamLabel)}</div>
-                <div class="seat-name ${occupied ? '' : 'empty'}">
-                  ${occupied ? `${esc(seat.name)}${isMe ? ' (Tu)' : ''}` : 'Posto libero — tocca per spostarti'}
-                </div>
+          <div class="panel room-code-card">
+            <div style="flex:1;min-width:180px">
+              <div style="margin-bottom:6px">
+                <span class="visibility-badge ${room.isPublic ? '' : 'private'}">
+                  ${room.isPublic ? 'Tavolo Pubblico — visibile in lobby e via link' : 'Tavolo Privato — accessibile solo tramite link/codice'}
+                </span>
               </div>
-              ${occupied ? `<span class="seat-status ${seat.connected ? '' : 'offline'}">${status}</span>` : ''}
-            </button>
-          `;
-        }).join('')}
-      </div>
+              <div class="field-label" style="margin-bottom:2px">Codice Tavolo</div>
+              <div class="room-code-value">${esc(room.roomCode)}</div>
+            </div>
+            <div class="share-link-section">
+              <div class="field-label" style="margin-bottom:0">Link di invito condivisibile</div>
+              <div class="share-link-box">${esc(getInviteUrl(room.roomCode))}</div>
+              <div class="share-actions-row">
+                <button class="btn btn-primary btn-sm" data-action="share-link">Condividi Link</button>
+                <button class="btn btn-secondary btn-sm" data-action="copy-link">Copia Link</button>
+                <button class="btn btn-outline btn-sm" data-action="copy-code">Copia Codice</button>
+              </div>
+            </div>
+          </div>
 
-      <div class="lobby-footer">
-        ${isHost ? `
-          <button class="btn btn-gold btn-full" data-action="start-room" ${isFull ? '' : 'disabled'}>
-            ▶ Inizia Partita
-          </button>
-          ${!isFull ? `
-            <button class="btn btn-outline-gold btn-full" data-action="fill-bots">
-              🤖 Riempi con Bot e Inizia
-            </button>
-          ` : ''}
-        ` : '<p class="info-text" style="text-align:center">In attesa che l\'host avvii la partita...</p>'}
-      </div>
+          <div class="panel">
+            <div class="panel-header" style="margin-bottom:10px">
+              <h3 class="panel-title" style="font-size:15px">Giocatori seduti</h3>
+              <span class="count-pill ${isFull ? '' : 'muted'}">${room.seats.filter((s) => s.playerId).length}/${room.seats.length}</span>
+            </div>
+
+            ${room.mode === 'TWO_VS_TWO'
+              ? '<p class="info-text" style="margin-bottom:10px">Tocca un posto libero per scegliere la squadra (Squadra A o Squadra B).</p>'
+              : room.mode === 'THREE_PLAYERS'
+                ? '<p class="info-text" style="margin-bottom:10px">Regola ufficiale FIBUR: pozzetto da 18 carte per chi esaurisce per primo e alleanza tra gli altri due.</p>'
+                : ''}
+
+            <div class="seats-list">
+              ${room.seats.map((seat) => {
+                const isMe = seat.playerId === state.playerId;
+                const occupied = Boolean(seat.playerId);
+                const status = seat.isBot ? 'BOT' : (seat.connected ? 'ONLINE' : 'OFFLINE');
+                return `
+                  <button class="seat-card ${isMe ? 'me' : ''}" data-action="swap-seat" data-seat="${seat.seatIndex}" ${isMe ? 'disabled' : ''}>
+                    <div class="avatar-sq sm ${occupied ? avatarColorClass(seat.name) : ''}" style="${occupied ? '' : 'background:var(--bg-panel);color:var(--text-muted);border:1px dashed var(--border)'}">
+                      ${occupied ? esc(initialsOf(seat.name)) : '+'}
+                    </div>
+                    <div class="seat-meta">
+                      <div class="seat-team">${esc(seat.teamLabel)}</div>
+                      <div class="seat-name ${occupied ? '' : 'empty'}">
+                        ${occupied ? `${esc(seat.name)}${isMe ? ' (Tu)' : ''}` : 'In attesa di un ospite...'}
+                      </div>
+                    </div>
+                    ${occupied ? `<span class="seat-status ${seat.connected ? '' : 'offline'}">${status}</span>` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="lobby-footer">
+            ${isHost ? `
+              <button class="btn btn-primary btn-full" data-action="start-room" ${isFull ? '' : 'disabled'}>
+                Inizia Partita
+              </button>
+              ${!isFull ? `
+                <button class="btn btn-secondary btn-full" data-action="fill-bots">
+                  Riempi posti vuoti con Bot e Inizia
+                </button>
+              ` : ''}
+            ` : '<p class="info-text" style="text-align:center">In attesa che l\'host avvii la partita...</p>'}
+          </div>
+        </div>
+      </main>
     </div>
   `;
 }
@@ -536,7 +923,7 @@ function renderSummaryModal(summary) {
   const subtitle = summary.matchFinished && summary.winnerName
     ? `Vince ${summary.winnerName}!`
     : summary.endedByEmptyDeck
-      ? 'Tallone esaurito (nessuna chiusura)'
+      ? 'Mazzo esaurito (nessuna chiusura)'
       : summary.closedByPlayerName
         ? `Chiusura di ${summary.closedByPlayerName}`
         : '';
@@ -567,8 +954,8 @@ function renderSummaryModal(summary) {
         <div class="modal-actions">
           ${!summary.matchFinished ? '<button class="btn btn-outline btn-sm" data-action="leave">Esci</button>' : ''}
           ${!summary.matchFinished
-            ? '<button class="btn btn-gold btn-sm" data-action="next-round">Prossima Smazzata</button>'
-            : '<button class="btn btn-gold btn-sm" data-action="leave">Torna alla Home</button>'}
+            ? '<button class="btn btn-primary btn-sm" data-action="next-round">Prossima Smazzata</button>'
+            : '<button class="btn btn-primary btn-sm" data-action="leave">Torna alla Lobby</button>'}
         </div>
       </div>
     </div>
@@ -594,14 +981,14 @@ function renderGameTable() {
   const mode = modeInfo(g.mode);
 
   const scoreSummary = g.mode === 'THREE_PLAYERS'
-    ? g.players.map((p) => `${p.name.slice(0, 7)}: ${p.individualScore}`).join(' | ')
+    ? g.players.map((p) => `${p.name.slice(0, 8)}: ${p.individualScore}`).join(' | ')
     : g.teams.map((t) => `${t.name.slice(0, 12)}: ${t.matchScore}`).join(' | ');
 
   const currentName = g.players.find((p) => p.playerId === g.currentPlayerId)?.name || '';
   const hint = !isMyTurn
     ? `Turno di ${currentName}...`
     : g.phase === 'WAITING_DRAW'
-      ? 'Tocca il Tallone o gli Scarti per pescare'
+      ? 'Tocca il Mazzo o gli Scarti per pescare'
       : selCount === 0
         ? 'Seleziona carte per calare, attaccare o 1 carta per scartare'
         : selCount >= 3
@@ -615,17 +1002,17 @@ function renderGameTable() {
     : null;
 
   const sortedHand = getSortedHand();
+  const showClock = g.phase === 'WAITING_DRAW' || g.phase === 'PLAYING';
+  const myClockClass = isMyTurn ? (g.turnSecondsRemaining <= 10 ? 'urgent' : 'active') : '';
 
   return `
-    <div class="screen screen-table">
+    <div class="table-screen">
       <div class="hud">
         <div class="hud-info">
           <div class="hud-title">${esc(mode.short)} • Smazzata ${g.roundNumber}</div>
           <div class="hud-scores">${esc(scoreSummary)}</div>
         </div>
-        ${(g.phase === 'WAITING_DRAW' || g.phase === 'PLAYING')
-          ? `<span class="timer-badge ${g.turnSecondsRemaining <= 10 ? 'urgent' : ''}">${g.turnSecondsRemaining}s</span>`
-          : ''}
+        <button class="btn-icon ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" title="Schermo intero" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
         <button class="btn-icon" data-action="toggle-chat" aria-label="Chat rapida">💬</button>
         <button class="btn-icon" data-action="leave" aria-label="Esci">⎋</button>
         ${state.chatOpen ? `
@@ -647,13 +1034,16 @@ function renderGameTable() {
               : (g.mode === 'THREE_PLAYERS' && g.threePlayerSoloPlayerId)
                 ? 'ALLEATO 11'
                 : isPartner ? 'COMPAGNO' : 'AVVERSARIO';
+          const oppClockClass = isCurrent ? (g.turnSecondsRemaining <= 10 ? 'urgent' : 'active') : '';
           return `
-            <div class="opponent-badge ${isCurrent ? 'active' : ''}">
-              <div>
+            <div class="player-strip ${isCurrent ? 'active' : ''}">
+              <div class="avatar-sq sm ${avatarColorClass(p.name)}">${esc(initialsOf(p.name))}</div>
+              <div class="opp-meta">
                 <div class="opp-role ${isPartner ? 'partner' : ''}">${role}</div>
                 <div class="opp-name">${esc(p.name)}</div>
               </div>
               <span class="opp-count">${p.cardCount}</span>
+              ${(showClock && isCurrent) ? `<span class="clock-box ${oppClockClass}">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
             </div>
           `;
         }).join('')}
@@ -668,11 +1058,11 @@ function renderGameTable() {
                 <span class="card-back-label">Mazzo</span>
               </div>
             </div>
-            <span class="pile-label">Tallone</span>
+            <span class="pile-label">Mazzo</span>
           </div>
 
           <div class="pile-slot">
-            <span class="field-label" style="margin:0">Pozzetti</span>
+            <span class="field-label" style="margin:0;color:#e8f0e4">Pozzetti</span>
             ${g.remainingPotSizes.length === 0
               ? '<span class="pile-label">Tutti presi</span>'
               : `<div class="pots-chips">${g.remainingPotSizes.map((sz) => `<span class="pot-chip ${sz === 18 ? 'solo-18' : ''}">${sz}</span>`).join('')}</div>`}
@@ -694,13 +1084,16 @@ function renderGameTable() {
         ${myTeam ? renderMeldSection(`I tuoi giochi (${myTeam.name})${myTeam.tookPot ? ' • Pozzetto preso' : ''}`, myTeam, canAttach) : ''}
       </div>
 
-      <div class="hint-banner ${isMyTurn ? 'my-turn' : ''}">${esc(hint)}</div>
+      <div class="status-bar">
+        <div class="hint-banner ${isMyTurn ? 'my-turn' : ''}">${esc(hint)}</div>
+        ${(showClock && isMyTurn) ? `<span class="clock-box ${myClockClass}">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
+      </div>
 
       <div class="action-bar">
-        <button class="btn btn-gold btn-grow" data-action="play-meld" ${canPlayMeld ? '' : 'disabled'}>Cala</button>
+        <button class="btn btn-primary btn-grow" data-action="play-meld" ${canPlayMeld ? '' : 'disabled'}>Cala</button>
         <button class="btn btn-danger btn-grow" data-action="discard" ${canDiscard ? '' : 'disabled'}>Scarta</button>
         ${selCount > 0 ? '<button class="btn btn-outline btn-tool" data-action="clear-sel" aria-label="Deseleziona">✕</button>' : ''}
-        <button class="btn btn-outline btn-tool" data-action="toggle-sort">Ord: ${state.sortMode === 'SUIT' ? 'Seme' : 'Valore'}</button>
+        <button class="btn btn-secondary btn-tool" data-action="toggle-sort">Ord: ${state.sortMode === 'SUIT' ? 'Seme' : 'Valore'}</button>
       </div>
 
       <div class="hand-tray">
@@ -718,11 +1111,12 @@ function render() {
   const root = document.getElementById('app');
   if (!root) return;
 
-  // Preserve hand/table scroll offsets across re-renders
   const handTray = root.querySelector('.hand-tray');
   const tableCenter = root.querySelector('.table-center');
+  const stageEl = root.querySelector('.stage');
   const handScrollLeft = handTray ? handTray.scrollLeft : 0;
   const tableScrollTop = tableCenter ? tableCenter.scrollTop : 0;
+  const stageScrollTop = stageEl ? stageEl.scrollTop : 0;
 
   let html = '';
   switch (state.screen) {
@@ -735,14 +1129,18 @@ function render() {
 
   const newHandTray = root.querySelector('.hand-tray');
   const newTableCenter = root.querySelector('.table-center');
+  const newStageEl = root.querySelector('.stage');
   if (newHandTray) newHandTray.scrollLeft = handScrollLeft;
   if (newTableCenter) newTableCenter.scrollTop = tableScrollTop;
+  if (newStageEl) newStageEl.scrollTop = stageScrollTop;
 }
 
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'nickname-input') {
+  if (e.target.id === 'nickname-input' || e.target.id === 'invite-nickname-input') {
     state.nickname = e.target.value.slice(0, 18);
     localStorage.setItem('burraco_nickname', state.nickname);
+  } else if (e.target.id === 'table-name-input') {
+    state.tableNameInput = e.target.value.slice(0, 28);
   } else if (e.target.id === 'join-code-input') {
     state.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     e.target.value = state.joinCode;
@@ -771,6 +1169,24 @@ document.addEventListener('click', (e) => {
       }
       break;
 
+    case 'toggle-fullscreen':
+      toggleFullscreen();
+      break;
+
+    case 'set-tab':
+      state.mobileTab = el.dataset.tab;
+      render();
+      break;
+
+    case 'filter-tables':
+      state.lobbyFilterMode = el.dataset.filter;
+      render();
+      break;
+
+    case 'refresh-tables':
+      ensureConnected(() => sendRaw({ type: 'list_open_tables' }));
+      break;
+
     case 'select-mode':
       state.selectedMode = el.dataset.mode;
       render();
@@ -778,6 +1194,11 @@ document.addEventListener('click', (e) => {
 
     case 'select-score':
       state.selectedTargetScore = Number(el.dataset.score);
+      render();
+      break;
+
+    case 'set-visibility':
+      state.tableIsPublic = el.dataset.public === 'true';
       render();
       break;
 
@@ -790,7 +1211,7 @@ document.addEventListener('click', (e) => {
         neededCount: modeInfo(state.selectedMode).count
       };
       render();
-      connectAndRun(() => {
+      ensureConnected(() => {
         sendRaw({ type: 'join_matchmaking', mode: state.selectedMode, targetScore: state.selectedTargetScore });
       });
       break;
@@ -804,49 +1225,76 @@ document.addEventListener('click', (e) => {
 
     case 'create-room':
       state.pendingAutoFillBots = false;
-      connectAndRun(() => {
-        sendRaw({ type: 'create_room', mode: state.selectedMode, targetScore: state.selectedTargetScore });
+      ensureConnected(() => {
+        sendRaw({
+          type: 'create_room',
+          mode: state.selectedMode,
+          targetScore: state.selectedTargetScore,
+          isPublic: state.tableIsPublic,
+          tableName: state.tableNameInput.trim()
+        });
       });
       break;
 
     case 'play-bots':
       state.pendingAutoFillBots = true;
-      connectAndRun(() => {
-        sendRaw({ type: 'create_room', mode: state.selectedMode, targetScore: state.selectedTargetScore });
+      ensureConnected(() => {
+        sendRaw({
+          type: 'create_room',
+          mode: state.selectedMode,
+          targetScore: state.selectedTargetScore,
+          isPublic: false,
+          tableName: 'Partita vs Bot'
+        });
       });
       break;
+
+    case 'join-open-table': {
+      const code = el.dataset.code;
+      if (!code) return;
+      state.pendingAutoFillBots = false;
+      ensureConnected(() => sendRaw({ type: 'join_room', roomCode: code }));
+      break;
+    }
 
     case 'join-room': {
       const code = (state.joinCode || state.inviteCodeFromUrl || '').trim().toUpperCase();
       if (code.length < 4) {
-        showToast('Inserisci un codice stanza valido');
+        showToast('Inserisci un codice tavolo valido');
         return;
       }
       state.pendingAutoFillBots = false;
-      connectAndRun(() => {
-        sendRaw({ type: 'join_room', roomCode: code });
-      });
+      ensureConnected(() => sendRaw({ type: 'join_room', roomCode: code }));
       break;
     }
 
+    case 'join-invite': {
+      const code = state.inviteCodeFromUrl;
+      if (!code) return;
+      state.pendingAutoFillBots = false;
+      ensureConnected(() => sendRaw({ type: 'join_room', roomCode: code }));
+      break;
+    }
+
+    case 'dismiss-invite':
+      clearJoinParamFromUrl();
+      state.joinCode = '';
+      render();
+      break;
+
+    case 'share-link':
+      if (state.room) shareInviteLink(state.room);
+      break;
+
     case 'copy-code':
-      if (state.room && navigator.clipboard) {
-        navigator.clipboard.writeText(state.room.roomCode)
-          .then(() => showToast(`Codice ${state.room.roomCode} copiato!`))
-          .catch(() => showToast(`Codice: ${state.room.roomCode}`));
+      if (state.room) {
+        copyTextReliable(state.room.roomCode, `Codice ${state.room.roomCode} copiato!`);
       }
       break;
 
     case 'copy-link':
       if (state.room) {
-        const link = `${window.location.origin}/?join=${state.room.roomCode}`;
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(link)
-            .then(() => showToast('Link di invito copiato!'))
-            .catch(() => showToast(link));
-        } else {
-          showToast(link);
-        }
+        copyTextReliable(getInviteUrl(state.room.roomCode), 'Link di invito copiato!');
       }
       break;
 
@@ -961,3 +1409,7 @@ if ('serviceWorker' in navigator) {
 }
 
 render();
+if (initialJoin) {
+  loadInvitePreview(initialJoin);
+}
+ensureConnected();

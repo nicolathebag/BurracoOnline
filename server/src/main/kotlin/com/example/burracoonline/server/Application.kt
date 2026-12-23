@@ -1,5 +1,6 @@
 package com.example.burracoonline.server
 
+import com.example.burracoonline.shared.protocol.BurracoJson
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -18,6 +19,7 @@ import io.ktor.server.websocket.timeout
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.seconds
@@ -59,6 +61,24 @@ fun Application.burracoModule(manager: GameServerManager = GameServerManager()) 
                 put("players", playersCount)
             }.toString()
             call.respondText(payload, ContentType.Application.Json, HttpStatusCode.OK)
+        }
+
+        get("/api/tables") {
+            val payload = BurracoJson.encodeToString(manager.openTablesSnapshot())
+            call.respondText(payload, ContentType.Application.Json, HttpStatusCode.OK)
+        }
+
+        get("/api/tables/{code}") {
+            val code = call.parameters["code"].orEmpty()
+            val preview = manager.tablePreview(code)
+            if (preview == null) {
+                val err = buildJsonObject {
+                    put("error", "Tavolo non trovato o già iniziato")
+                }.toString()
+                call.respondText(err, ContentType.Application.Json, HttpStatusCode.NotFound)
+            } else {
+                call.respondText(BurracoJson.encodeToString(preview), ContentType.Application.Json, HttpStatusCode.OK)
+            }
         }
 
         webSocket("/ws") {

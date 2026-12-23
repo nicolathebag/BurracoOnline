@@ -265,7 +265,7 @@ object BurracoEngine {
                 drawPile = newDrawPile,
                 phase = TurnPhase.PLAYING,
                 drewSingleDiscardCardId = null,
-                lastActionSummary = "${player.name} ha pescato dal tallone"
+                lastActionSummary = "${player.name} ha pescato dal mazzo"
             )
         )
     }
@@ -481,7 +481,7 @@ object BurracoEngine {
             nextState = takePotForPlayer(nextState, player.playerId, onTheFly = false)
         }
 
-        // FIBUR deck exhaustion check (<= 2 cards left in tallone)
+        // FIBUR deck exhaustion check (<= 2 cards left in mazzo)
         if (nextState.drawPile.size <= MIN_DRAW_PILE_TO_CONTINUE) {
             return EngineResult.Success(finalizeRound(nextState, closingPlayerId = null, endedByEmptyDeck = true))
         }
@@ -580,7 +580,7 @@ object BurracoEngine {
         }
 
         val endReason = if (endedByEmptyDeck) {
-            "Tallone terminato: smazzata conclusa senza chiusura."
+            "Mazzo terminato: smazzata conclusa senza chiusura."
         } else {
             val winner = state.players.firstOrNull { it.playerId == closingPlayerId }?.name.orEmpty()
             "$winner ha chiuso la smazzata ${state.roundNumber}!"

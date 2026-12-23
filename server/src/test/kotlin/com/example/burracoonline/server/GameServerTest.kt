@@ -77,6 +77,155 @@ class GameServerTest {
             val res = client.get(path)
             assertEquals("Expected 200 OK for $path", HttpStatusCode.OK, res.status)
         }
+
+        val appJs = client.get("/app.js").bodyAsText()
+        assertTrue(appJs.contains("toggle-fullscreen"))
+        assertTrue(appJs.contains("requestFullscreen"))
+        assertTrue(appJs.contains("open_tables"))
+        assertTrue(appJs.contains("share-link"))
+        assertTrue(appJs.contains("copy-link"))
+        assertTrue(appJs.contains("Solo tramite link"))
+        assertTrue(appJs.contains("Mazzo"))
+        assertTrue(!appJs.contains("tallone", ignoreCase = true))
+    }
+
+    @Test
+    fun `public open tables are listed for guests and removed when game starts`() = testApplication {
+        application { burracoModule(GameServerManager(botActionDelayMs = 50L)) }
+        val wsClient = createClient { install(WebSockets) }
+
+        coroutineScope {
+            val tableCreated = kotlinx.coroutines.CompletableDeferred<String>()
+            val bobJoined = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val aliceDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+            val aliceJob = async {
+                wsClient.webSocket("/ws") {
+                    sendMsg(ClientMessage.Authenticate("Alice"))
+                    awaitMsg<ServerMessage.Authenticated>()
+                    awaitMsg<ServerMessage.OpenTablesUpdated>()
+
+                    sendMsg(
+                        ClientMessage.CreateRoom(
+                            mode = GameMode.TWO_VS_TWO,
+                            targetScore = 1005,
+                            isPublic = true,
+                            tableName = "Tavolo Serale"
+                        )
+                    )
+                    val room = awaitMsg<ServerMessage.RoomUpdated>().room
+                    assertEquals("Tavolo Serale", room.tableName)
+                    assertTrue(room.isPublic)
+                    tableCreated.complete(room.roomCode)
+
+                    bobJoined.await()
+                    sendMsg(ClientMessage.FillWithBotsAndStart)
+                    awaitMsg<ServerMessage.GameStateUpdated>()
+                    aliceDone.complete(Unit)
+                }
+            }
+
+            val bobJob = async {
+                val code = tableCreated.await()
+                val httpTables = client.get("/api/tables").bodyAsText()
+                assertTrue(httpTables.contains("Tavolo Serale"))
+
+                wsClient.webSocket("/ws") {
+                    sendMsg(ClientMessage.Authenticate("Bob"))
+                    awaitMsg<ServerMessage.Authenticated>()
+                    val open = awaitMsg<ServerMessage.OpenTablesUpdated>().tables
+                    assertEquals(1, open.size)
+                    assertEquals("Tavolo Serale", open.first().tableName)
+                    assertEquals(1, open.first().seatedCount)
+                    assertEquals(4, open.first().maxPlayers)
+
+                    sendMsg(ClientMessage.JoinRoom(code))
+                    val afterJoin = withTimeout(5000) {
+                        var list = open
+                        while (list.firstOrNull()?.seatedCount != 2) {
+                            list = awaitMsg<ServerMessage.OpenTablesUpdated>().tables
+                        }
+                        list
+                    }
+                    assertEquals(2, afterJoin.first().seatedCount)
+                    bobJoined.complete(Unit)
+
+                    aliceDone.await()
+                    val afterStart = withTimeout(5000) {
+                        var list = afterJoin
+                        while (list.isNotEmpty()) {
+                            list = awaitMsg<ServerMessage.OpenTablesUpdated>().tables
+                        }
+                        list
+                    }
+                    assertTrue(afterStart.isEmpty())
+                }
+            }
+
+            aliceJob.await()
+            bobJob.await()
+        }
+    }
+
+    @Test
+    fun `private link-only table is hidden from lobby but previewable and joinable by code`() = testApplication {
+        application { burracoModule(GameServerManager(botActionDelayMs = 50L)) }
+        val wsClient = createClient { install(WebSockets) }
+
+        coroutineScope {
+            val codeReady = kotlinx.coroutines.CompletableDeferred<String>()
+            val bobDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+            val aliceJob = async {
+                wsClient.webSocket("/ws") {
+                    sendMsg(ClientMessage.Authenticate("Alice"))
+                    awaitMsg<ServerMessage.Authenticated>()
+                    awaitMsg<ServerMessage.OpenTablesUpdated>()
+
+                    sendMsg(
+                        ClientMessage.CreateRoom(
+                            mode = GameMode.ONE_VS_ONE,
+                            targetScore = 1005,
+                            isPublic = false,
+                            tableName = "Tavolo Privato"
+                        )
+                    )
+                    val room = awaitMsg<ServerMessage.RoomUpdated>().room
+                    assertTrue(!room.isPublic)
+                    codeReady.complete(room.roomCode)
+                    bobDone.await()
+                }
+            }
+
+            val bobJob = async {
+                val code = codeReady.await()
+                val publicList = client.get("/api/tables").bodyAsText()
+                assertTrue(!publicList.contains("Tavolo Privato"))
+
+                val preview = client.get("/api/tables/$code")
+                assertEquals(HttpStatusCode.OK, preview.status)
+                assertTrue(preview.bodyAsText().contains("Tavolo Privato"))
+
+                val missing = client.get("/api/tables/NOPE99")
+                assertEquals(HttpStatusCode.NotFound, missing.status)
+
+                wsClient.webSocket("/ws") {
+                    sendMsg(ClientMessage.Authenticate("Bob"))
+                    awaitMsg<ServerMessage.Authenticated>()
+                    val open = awaitMsg<ServerMessage.OpenTablesUpdated>().tables
+                    assertTrue(open.isEmpty())
+
+                    sendMsg(ClientMessage.JoinRoom(code))
+                    val joined = awaitMsg<ServerMessage.RoomUpdated>().room
+                    assertEquals(code, joined.roomCode)
+                    assertEquals(2, joined.seats.count { it.playerId != null })
+                    bobDone.complete(Unit)
+                }
+            }
+
+            aliceJob.await()
+            bobJob.await()
+        }
     }
 
     @Test

@@ -24,8 +24,21 @@ data class RoomSeatInfo(
 )
 
 @Serializable
+data class OpenTableInfo(
+    val roomCode: String,
+    val tableName: String,
+    val hostName: String,
+    val mode: GameMode,
+    val targetScore: Int,
+    val seatedCount: Int,
+    val maxPlayers: Int
+)
+
+@Serializable
 data class RoomSnapshot(
     val roomCode: String,
+    val tableName: String = "",
+    val isPublic: Boolean = true,
     val mode: GameMode,
     val targetScore: Int,
     val hostPlayerId: String,
@@ -46,8 +59,14 @@ sealed class ClientMessage {
     @SerialName("create_room")
     data class CreateRoom(
         val mode: GameMode,
-        val targetScore: Int = 1005
+        val targetScore: Int = 1005,
+        val isPublic: Boolean = true,
+        val tableName: String = ""
     ) : ClientMessage()
+
+    @Serializable
+    @SerialName("list_open_tables")
+    data object ListOpenTables : ClientMessage()
 
     @Serializable
     @SerialName("join_room")
@@ -122,6 +141,12 @@ sealed class ServerMessage {
     @SerialName("room_updated")
     data class RoomUpdated(
         val room: RoomSnapshot
+    ) : ServerMessage()
+
+    @Serializable
+    @SerialName("open_tables")
+    data class OpenTablesUpdated(
+        val tables: List<OpenTableInfo>
     ) : ServerMessage()
 
     @Serializable

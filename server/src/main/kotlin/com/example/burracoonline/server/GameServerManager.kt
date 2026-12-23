@@ -9,6 +9,7 @@ import com.example.burracoonline.shared.model.PlayerSeat
 import com.example.burracoonline.shared.model.TurnPhase
 import com.example.burracoonline.shared.protocol.BurracoJson
 import com.example.burracoonline.shared.protocol.ClientMessage
+import com.example.burracoonline.shared.protocol.OpenTableInfo
 import com.example.burracoonline.shared.protocol.RoomSeatInfo
 import com.example.burracoonline.shared.protocol.RoomSnapshot
 import com.example.burracoonline.shared.protocol.ServerMessage
@@ -58,6 +59,8 @@ class GameServerManager(
 
     private class ManagedRoom(
         val roomCode: String,
+        val tableName: String,
+        val isPublic: Boolean,
         val mode: GameMode,
         val targetScore: Int,
         var hostPlayerId: String,
@@ -76,6 +79,32 @@ class GameServerManager(
 
     suspend fun healthInfo(): Pair<Int, Int> = mutex.withLock {
         rooms.size to sessionByPlayerId.size
+    }
+
+    suspend fun openTablesSnapshot(): List<OpenTableInfo> = mutex.withLock {
+        buildOpenTablesLocked()
+    }
+
+    suspend fun tablePreview(roomCode: String): OpenTableInfo? = mutex.withLock {
+        val code = roomCode.trim().uppercase()
+        val room = rooms[code] ?: return@withLock null
+        if (room.gameState != null) return@withLock null
+        room.toTableInfo()
+    }
+
+    private fun ManagedRoom.toTableInfo(): OpenTableInfo {
+        val hostName = seats.firstOrNull { it.playerId == hostPlayerId }?.name
+            ?: seats.firstOrNull { it.playerId != null }?.name
+            ?: "Host"
+        return OpenTableInfo(
+            roomCode = roomCode,
+            tableName = tableName,
+            hostName = hostName,
+            mode = mode,
+            targetScore = targetScore,
+            seatedCount = seats.count { it.playerId != null },
+            maxPlayers = mode.playerCount
+        )
     }
 
     suspend fun onClientConnected(ws: DefaultWebSocketSession): String {
@@ -112,6 +141,7 @@ class GameServerManager(
                 room.tickJob?.cancel()
                 rooms.remove(roomCode)
                 room.seats.forEach { it.playerId?.let { id -> playerRoomCode.remove(id) } }
+                queueOpenTablesBroadcastLocked(pendingBroadcasts)
             } else {
                 queueRoomBroadcastLocked(room, pendingBroadcasts)
                 if (room.gameState != null) {
@@ -137,6 +167,9 @@ class GameServerManager(
             when (msg) {
                 is ClientMessage.Authenticate -> handleAuthLocked(session, msg, pending)
                 is ClientMessage.CreateRoom -> handleCreateRoomLocked(session, msg, pending)
+                is ClientMessage.ListOpenTables -> {
+                    pending.add(session.ws to ServerMessage.OpenTablesUpdated(buildOpenTablesLocked()))
+                }
                 is ClientMessage.JoinRoom -> handleJoinRoomLocked(session, msg, pending)
                 is ClientMessage.LeaveRoom -> handleLeaveRoomLocked(session, pending)
                 is ClientMessage.SwapSeat -> handleSwapSeatLocked(session, msg, pending)
@@ -168,6 +201,7 @@ class GameServerManager(
         sessionByPlayerId[playerId] = session
 
         pending.add(session.ws to ServerMessage.Authenticated(playerId, sanitizedName))
+        pending.add(session.ws to ServerMessage.OpenTablesUpdated(buildOpenTablesLocked()))
 
         // Restore active room/game if reconnecting
         val roomCode = playerRoomCode[playerId]
@@ -212,8 +246,11 @@ class GameServerManager(
             this.connected = true
         }
 
+        val cleanTableName = msg.tableName.trim().take(28).ifEmpty { "Tavolo di ${session.nickname}" }
         val room = ManagedRoom(
             roomCode = code,
+            tableName = cleanTableName,
+            isPublic = msg.isPublic,
             mode = msg.mode,
             targetScore = msg.targetScore.coerceIn(300, 3005),
             hostPlayerId = playerId,
@@ -222,6 +259,7 @@ class GameServerManager(
         rooms[code] = room
         playerRoomCode[playerId] = code
         queueRoomBroadcastLocked(room, pending)
+        queueOpenTablesBroadcastLocked(pending)
     }
 
     private fun handleJoinRoomLocked(
@@ -270,6 +308,7 @@ class GameServerManager(
         openSeat.connected = true
         playerRoomCode[playerId] = code
         queueRoomBroadcastLocked(room, pending)
+        queueOpenTablesBroadcastLocked(pending)
     }
 
     private fun handleLeaveRoomLocked(
@@ -303,6 +342,7 @@ class GameServerManager(
             } else {
                 queueRoomBroadcastLocked(room, pending)
             }
+            queueOpenTablesBroadcastLocked(pending)
         } else {
             // Convert leaving human into a Bot so remaining players can finish
             seat.isBot = true
@@ -417,6 +457,8 @@ class GameServerManager(
             }.toMutableList()
             val room = ManagedRoom(
                 roomCode = code,
+                tableName = "Partita Veloce",
+                isPublic = false,
                 mode = msg.mode,
                 targetScore = matched.first().targetScore.coerceIn(300, 3005),
                 hostPlayerId = matched.first().playerId,
@@ -518,6 +560,7 @@ class GameServerManager(
 
         queueRoomBroadcastLocked(room, pending)
         queueGameStateBroadcastLocked(room, pending)
+        queueOpenTablesBroadcastLocked(pending)
 
         room.tickJob?.cancel()
         room.tickJob = scope.launch { runRoomLoop(room.roomCode) }
@@ -614,12 +657,29 @@ class GameServerManager(
         }
     }
 
+    private fun buildOpenTablesLocked(): List<OpenTableInfo> =
+        rooms.values
+            .filter { it.isPublic && it.gameState == null && it.seats.any { s -> s.playerId == null } }
+            .sortedByDescending { it.seats.count { s -> s.playerId != null } }
+            .map { it.toTableInfo() }
+
+    private fun queueOpenTablesBroadcastLocked(
+        pending: MutableList<Pair<DefaultWebSocketSession, ServerMessage>>
+    ) {
+        val msg = ServerMessage.OpenTablesUpdated(buildOpenTablesLocked())
+        for (session in sessionsBySessionId.values) {
+            pending.add(session.ws to msg)
+        }
+    }
+
     private fun queueRoomBroadcastLocked(
         room: ManagedRoom,
         pending: MutableList<Pair<DefaultWebSocketSession, ServerMessage>>
     ) {
         val snapshot = RoomSnapshot(
             roomCode = room.roomCode,
+            tableName = room.tableName,
+            isPublic = room.isPublic,
             mode = room.mode,
             targetScore = room.targetScore,
             hostPlayerId = room.hostPlayerId,
