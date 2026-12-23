@@ -20,7 +20,9 @@ data class RoomSeatInfo(
     val name: String?,
     val teamLabel: String,
     val isBot: Boolean = false,
-    val connected: Boolean = false
+    val connected: Boolean = false,
+    val elo: Int = 1200,
+    val avatarUrl: String? = null
 )
 
 @Serializable
@@ -31,7 +33,9 @@ data class OpenTableInfo(
     val mode: GameMode,
     val targetScore: Int,
     val seatedCount: Int,
-    val maxPlayers: Int
+    val maxPlayers: Int,
+    val hostElo: Int = 1200,
+    val hostAvatarUrl: String? = null
 )
 
 @Serializable
@@ -126,7 +130,10 @@ sealed class ServerMessage {
     @SerialName("auth_ok")
     data class Authenticated(
         val playerId: String,
-        val nickname: String
+        val nickname: String,
+        val elo: Int = 1200,
+        val provider: AuthProvider = AuthProvider.GUEST,
+        val avatarUrl: String? = null
     ) : ServerMessage()
 
     @Serializable
@@ -147,6 +154,12 @@ sealed class ServerMessage {
     @SerialName("open_tables")
     data class OpenTablesUpdated(
         val tables: List<OpenTableInfo>
+    ) : ServerMessage()
+
+    @Serializable
+    @SerialName("server_resources")
+    data class ServerResourcesUpdated(
+        val resources: ServerResourcesStatus
     ) : ServerMessage()
 
     @Serializable

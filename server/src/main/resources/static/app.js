@@ -69,6 +69,8 @@ const QUICK_PHRASES = [
 
 const urlParams = new URLSearchParams(window.location.search);
 const initialJoin = (urlParams.get('join') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+const initialAuthError = urlParams.get('auth_error');
+const initialAuthOk = urlParams.get('auth_ok');
 
 function isCurrentlyFullscreen() {
   return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
@@ -85,15 +87,26 @@ function isStandalonePwa() {
 
 const state = {
   screen: 'HOME', // HOME | MATCHMAKING | ROOM_LOBBY | GAME_TABLE
-  mobileTab: 'TABLES', // TABLES | PLAY
+  activeSection: 'HOME', // HOME | LEADERBOARD | PROFILE
+  mobileTab: 'TABLES', // TABLES | PLAY | LEADERBOARD | PROFILE
   nickname: localStorage.getItem('burraco_nickname') || 'Giocatore',
   playerId: localStorage.getItem('burraco_player_id') || null,
+  elo: 1200,
+  provider: 'GUEST',
+  avatarUrl: null,
+  authenticated: false,
+  profileData: null,
+  recentMatches: [],
+  authProviders: { google: false, facebook: false },
+  leaderboard: [],
+  leaderboardLoading: false,
   selectedMode: 'ONE_VS_ONE',
   selectedTargetScore: 1005,
   tableNameInput: '',
   tableIsPublic: true,
   lobbyFilterMode: 'ALL',
   openTables: [],
+  serverResources: null,
   joinCode: initialJoin,
   inviteCodeFromUrl: initialJoin,
   invitePreview: null, // null | { ...OpenTableInfo } | 'not_found'
@@ -140,6 +153,141 @@ function avatarColorClass(name) {
     hash = (hash * 31 + s.charCodeAt(i)) | 0;
   }
   return `c${Math.abs(hash) % 5}`;
+}
+
+function renderAvatarHtml(name, avatarUrl = null, sizeClass = '') {
+  if (avatarUrl) {
+    return `<img class="avatar-img ${sizeClass}" src="${esc(avatarUrl)}" alt="${esc(name)}" referrerpolicy="no-referrer" />`;
+  }
+  return `<div class="avatar-sq ${sizeClass} ${avatarColorClass(name)}">${esc(initialsOf(name))}</div>`;
+}
+
+function googleIconSvg() {
+  return `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.82z"/>
+    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.13 0-5.78-2.11-6.72-4.96H1.28v3.1A12 12 0 0 0 12 24z"/>
+    <path fill="#FBBC05" d="M5.28 14.28a7.2 7.2 0 0 1 0-4.56v-3.1H1.28a12 12 0 0 0 0 10.76l4-3.1z"/>
+    <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.94-2.85 3.59-4.97 6.72-4.97z"/>
+  </svg>`;
+}
+
+function facebookIconSvg() {
+  return `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#FFFFFF" d="M24 12.07C24 5.41 18.63 0 12 0S0 5.4 0 12.07c0 6.02 4.39 11.01 10.13 11.93v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.95.93-1.95 1.89v2.26h3.32l-.53 3.49h-2.79V24C19.61 23.08 24 18.09 24 12.07z"/>
+  </svg>`;
+}
+
+function fetchServerResources() {
+  return fetch('/api/resources')
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (data) {
+        state.serverResources = data;
+        if (state.screen === 'HOME') render();
+      }
+    })
+    .catch(() => {});
+}
+
+function renderResourcesCard(compact = false) {
+  const r = state.serverResources;
+  if (!r) return '';
+  const levelLabel = r.level === 'FULL' ? 'PIENO' : r.level === 'HIGH' ? 'ALTO CARICO' : 'OTTIMALE';
+  const tablePct = Math.min(100, Math.round((r.activeTables / Math.max(1, r.maxTables)) * 100));
+  const ramPct = Math.min(100, Math.max(0, r.memoryUsagePercent));
+  const ramLevel = ramPct >= 88 ? 'FULL' : ramPct >= 75 ? 'HIGH' : 'OPTIMAL';
+  return `
+    <div class="resources-card ${compact ? 'compact' : ''}">
+      <div class="res-head">
+        <span class="res-title">Risorse Server</span>
+        <span class="res-status-pill ${r.level}">${levelLabel}</span>
+      </div>
+      <div class="res-meter">
+        <div class="res-meter-row">
+          <span>Tavoli</span>
+          <strong>${r.activeTables}/${r.maxTables}</strong>
+        </div>
+        <div class="res-bar"><div class="res-bar-fill ${r.level}" style="width:${tablePct}%"></div></div>
+      </div>
+      <div class="res-meter">
+        <div class="res-meter-row">
+          <span>RAM</span>
+          <strong>${r.usedMemoryMb}/${r.maxMemoryMb} MB (${ramPct}%)</strong>
+        </div>
+        <div class="res-bar"><div class="res-bar-fill ${ramLevel}" style="width:${ramPct}%"></div></div>
+      </div>
+      ${!compact ? `
+        <div class="res-foot">
+          <span>Disponibili: ${r.availableTables} tavoli</span>
+          <span>${r.activePlayers} online • ${r.availableProcessors} CPU</span>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderCapacityWarningBanner() {
+  const r = state.serverResources;
+  if (!r || r.level === 'OPTIMAL' || !r.warningMessage) return '';
+  const icon = r.level === 'FULL' ? '⛔' : '⚠️';
+  return `
+    <div class="capacity-banner ${r.level}">
+      <span>${icon}</span>
+      <span>${esc(r.warningMessage)}</span>
+    </div>
+  `;
+}
+
+function fetchProfile() {
+  const guestQuery = state.playerId ? `?guestId=${encodeURIComponent(state.playerId)}` : '';
+  return fetch(`/auth/me${guestQuery}`, { credentials: 'same-origin' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (!data) return;
+      state.authenticated = Boolean(data.authenticated);
+      state.authProviders = data.providers || { google: false, facebook: false };
+      state.recentMatches = Array.isArray(data.recentMatches) ? data.recentMatches : [];
+      if (data.profile) {
+        state.profileData = data.profile;
+        state.elo = data.profile.elo;
+        state.provider = data.profile.provider || 'GUEST';
+        state.avatarUrl = data.profile.avatarUrl || null;
+        if (state.authenticated) {
+          state.playerId = data.profile.playerId;
+          state.nickname = data.profile.nickname;
+          localStorage.setItem('burraco_player_id', data.profile.playerId);
+          localStorage.setItem('burraco_nickname', data.profile.nickname);
+        }
+      }
+      render();
+    })
+    .catch(() => {});
+}
+
+function fetchLeaderboard() {
+  state.leaderboardLoading = true;
+  if (state.screen === 'HOME' && (state.activeSection === 'LEADERBOARD' || state.mobileTab === 'LEADERBOARD')) {
+    render();
+  }
+  return fetch('/api/leaderboard?limit=50')
+    .then((res) => (res.ok ? res.json() : []))
+    .then((data) => {
+      state.leaderboard = Array.isArray(data) ? data : [];
+      state.leaderboardLoading = false;
+      render();
+    })
+    .catch(() => {
+      state.leaderboardLoading = false;
+      render();
+    });
+}
+
+function formatDateShort(ts) {
+  try {
+    return new Date(ts).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
 }
 
 function formatClock(seconds) {
@@ -381,13 +529,23 @@ function handleServerMessage(msg) {
     case 'auth_ok':
       state.playerId = msg.playerId;
       state.nickname = msg.nickname;
+      if (typeof msg.elo === 'number') state.elo = msg.elo;
+      if (msg.provider) state.provider = msg.provider;
+      state.avatarUrl = msg.avatarUrl || null;
+      state.authenticated = msg.provider === 'GOOGLE' || msg.provider === 'FACEBOOK';
       localStorage.setItem('burraco_player_id', msg.playerId);
       localStorage.setItem('burraco_nickname', msg.nickname);
+      fetchProfile();
       render();
       break;
 
     case 'open_tables':
       state.openTables = Array.isArray(msg.tables) ? msg.tables : [];
+      if (state.screen === 'HOME') render();
+      break;
+
+    case 'server_resources':
+      state.serverResources = msg.resources || null;
       if (state.screen === 'HOME') render();
       break;
 
@@ -434,6 +592,9 @@ function handleServerMessage(msg) {
       const validIds = new Set((msg.state.myHand || []).map((c) => c.id));
       for (const id of Array.from(state.selectedCardIds)) {
         if (!validIds.has(id)) state.selectedCardIds.delete(id);
+      }
+      if (msg.state.phase === 'MATCH_OVER' || msg.state.phase === 'ROUND_OVER') {
+        setTimeout(() => { fetchProfile(); fetchLeaderboard(); }, 400);
       }
       render();
       break;
@@ -555,11 +716,12 @@ function renderOpenTablesPanel() {
             ).join('');
             return `
               <div class="table-row">
-                <div class="avatar-sq ${avatarColorClass(t.hostName)}">${esc(initialsOf(t.hostName))}</div>
+                ${renderAvatarHtml(t.hostName, t.hostAvatarUrl)}
                 <div class="table-row-info">
                   <div class="table-row-name">${esc(t.tableName)}</div>
                   <div class="table-row-meta">
                     <span class="mode-badge">${esc(m.short)}</span>
+                    <span class="elo-pill">${t.hostElo || 1200}</span>
                     <span>${t.targetScore} pt</span>
                     <span class="seat-dots" title="${t.seatedCount}/${t.maxPlayers} giocatori">${dots}</span>
                     <span>${t.seatedCount}/${t.maxPlayers}</span>
@@ -577,6 +739,10 @@ function renderOpenTablesPanel() {
 
 function renderCreateTablePanel() {
   const mode = modeInfo(state.selectedMode);
+  const serverFull = state.serverResources?.level === 'FULL';
+  const fullLabel = serverFull
+    ? `Limite raggiunto (${state.serverResources.activeTables}/${state.serverResources.maxTables})`
+    : null;
   return `
     <div class="panel form-stack">
       <div class="panel-header" style="margin-bottom:0">
@@ -622,16 +788,16 @@ function renderCreateTablePanel() {
         </div>
       </div>
 
-      <button class="btn btn-primary btn-full" data-action="create-room">
-        Crea Tavolo (${esc(mode.short)})
+      <button class="btn btn-primary btn-full" data-action="create-room" ${serverFull ? 'disabled' : ''}>
+        ${serverFull ? esc(fullLabel) : `Crea Tavolo (${esc(mode.short)})`}
       </button>
 
       <button class="btn btn-secondary btn-full" data-action="quick-match">
         Partita Veloce (${esc(mode.short)})
       </button>
 
-      <button class="btn btn-outline btn-full" data-action="play-bots">
-        Gioca Subito vs Bot (${esc(mode.short)})
+      <button class="btn btn-outline btn-full" data-action="play-bots" ${serverFull ? 'disabled' : ''}>
+        ${serverFull ? 'Tavoli pieni (riprova tra poco)' : `Gioca Subito vs Bot (${esc(mode.short)})`}
       </button>
 
       <hr class="divider" />
@@ -640,6 +806,8 @@ function renderCreateTablePanel() {
         <input id="join-code-input" class="input" type="text" maxlength="6" value="${esc(state.joinCode)}" placeholder="CODICE" />
         <button class="btn btn-secondary" data-action="join-room">Entra</button>
       </div>
+
+      ${renderResourcesCard(false)}
     </div>
   `;
 }
@@ -693,6 +861,174 @@ function renderInviteCard() {
   `;
 }
 
+function renderLeaderboardPanel() {
+  return `
+    <div class="panel" style="max-width:860px;margin:0 auto">
+      <div class="panel-header">
+        <h2 class="panel-title">Classifica ELO <span class="count-pill ${state.leaderboard.length ? '' : 'muted'}">${state.leaderboard.length}</span></h2>
+        <button class="btn btn-outline btn-sm" data-action="refresh-leaderboard">Aggiorna</button>
+      </div>
+      ${state.leaderboardLoading ? '<div class="empty-lobby"><div class="empty-lobby-title">Caricamento classifica...</div></div>' : ''}
+      ${!state.leaderboardLoading && state.leaderboard.length === 0 ? `
+        <div class="empty-lobby">
+          <div class="empty-lobby-title">Nessun giocatore in classifica ancora</div>
+          <div class="empty-lobby-sub">Gioca una partita completa o accedi con Google/Facebook per apparire qui!</div>
+        </div>
+      ` : ''}
+      ${!state.leaderboardLoading && state.leaderboard.length > 0 ? `
+        <div class="lb-list">
+          ${state.leaderboard.map((entry) => {
+            const medal = entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : `#${entry.rank}`;
+            const isMe = entry.playerId === state.playerId;
+            return `
+              <div class="lb-row ${isMe ? 'me' : ''}">
+                <div class="lb-rank">${medal}</div>
+                ${renderAvatarHtml(entry.nickname, entry.avatarUrl, 'sm')}
+                <div class="lb-info">
+                  <div class="lb-name">
+                    <span>${esc(entry.nickname)}${isMe ? ' (Tu)' : ''}</span>
+                    ${entry.provider !== 'GUEST' ? `<span class="provider-badge ${entry.provider}">${entry.provider === 'GOOGLE' ? 'G' : 'FB'}</span>` : ''}
+                  </div>
+                  <div class="lb-sub">${entry.wins}V / ${entry.gamesPlayed}G (${entry.winRatePercent}%) • ${entry.totalBurracos} Burraco</div>
+                </div>
+                <div class="lb-elo">${entry.elo}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderProfilePanel() {
+  const p = state.profileData || {
+    playerId: state.playerId,
+    nickname: state.nickname,
+    provider: state.provider,
+    email: null,
+    avatarUrl: state.avatarUrl,
+    elo: state.elo,
+    peakElo: state.elo,
+    gamesPlayed: 0,
+    wins: 0,
+    losses: 0,
+    cleanBurracos: 0,
+    semiCleanBurracos: 0,
+    dirtyBurracos: 0,
+    totalPointsScored: 0,
+    currentWinStreak: 0,
+    bestWinStreak: 0
+  };
+  const winRate = p.gamesPlayed > 0 ? Math.round((p.wins * 100) / p.gamesPlayed) : 0;
+  const provLabel = p.provider === 'GOOGLE' ? 'Google' : p.provider === 'FACEBOOK' ? 'Facebook' : 'Ospite';
+  const authGuestParam = state.playerId ? `?guestId=${encodeURIComponent(state.playerId)}` : '';
+
+  return `
+    <div style="max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
+      <div class="panel profile-header-card">
+        ${renderAvatarHtml(p.nickname, p.avatarUrl, 'lg')}
+        <div class="profile-header-meta">
+          <div class="profile-name-row">
+            <span class="profile-name">${esc(p.nickname)}</span>
+            <span class="provider-badge ${p.provider}">${provLabel}</span>
+          </div>
+          ${p.email ? `<div class="profile-email">${esc(p.email)}</div>` : '<div class="profile-email">Collega Google o Facebook per salvare ELO e statistiche su tutti i dispositivi.</div>'}
+        </div>
+        ${state.authenticated ? '<button class="btn btn-outline btn-sm" data-action="logout">Esci</button>' : ''}
+      </div>
+
+      ${!state.authenticated ? `
+        <div class="panel">
+          <div class="panel-header" style="margin-bottom:10px">
+            <h3 class="panel-title" style="font-size:16px">Accedi per salvare il tuo profilo</h3>
+          </div>
+          <div class="oauth-stack">
+            <button class="btn btn-oauth-google btn-full" data-action="login-oauth" data-provider="google" data-url="/auth/google${authGuestParam}">
+              ${googleIconSvg()} <span>Continua con Google</span>
+            </button>
+            <button class="btn btn-oauth-facebook btn-full" data-action="login-oauth" data-provider="facebook" data-url="/auth/facebook${authGuestParam}">
+              ${facebookIconSvg()} <span>Continua con Facebook</span>
+            </button>
+          </div>
+          ${(!state.authProviders.google || !state.authProviders.facebook) ? `
+            <p class="oauth-hint" style="margin-top:8px">
+              Stato server: Google ${state.authProviders.google ? 'attivo' : 'da configurare'} • Facebook ${state.authProviders.facebook ? 'attivo' : 'da configurare'} (variabili ambiente su Render).
+            </p>
+          ` : ''}
+        </div>
+      ` : ''}
+
+      <div class="panel">
+        <div class="panel-header" style="margin-bottom:10px">
+          <h3 class="panel-title" style="font-size:16px">Valutazione & Statistiche</h3>
+          <button class="btn btn-outline btn-sm" data-action="refresh-profile">Aggiorna</button>
+        </div>
+        <div class="elo-hero-grid" style="margin-bottom:10px">
+          <div class="stat-tile">
+            <div class="stat-val green">${p.elo}</div>
+            <div class="stat-lbl">ELO Attuale</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-val gold">${p.peakElo}</div>
+            <div class="stat-lbl">Picco ELO</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-val">${p.currentWinStreak}</div>
+            <div class="stat-lbl">Serie (max ${p.bestWinStreak})</div>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-val">${p.gamesPlayed}</div>
+            <div class="stat-lbl">Partite</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-val green">${p.wins} (${winRate}%)</div>
+            <div class="stat-lbl">Vittorie</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-val gold">${p.cleanBurracos}</div>
+            <div class="stat-lbl">Burraco Puliti</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-val">${p.semiCleanBurracos} / ${p.dirtyBurracos}</div>
+            <div class="stat-lbl">Semi / Sporchi</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header" style="margin-bottom:10px">
+          <h3 class="panel-title" style="font-size:16px">Ultime Partite</h3>
+        </div>
+        ${state.recentMatches.length === 0 ? `
+          <div class="empty-lobby">
+            <div class="empty-lobby-title">Nessuna partita conclusa</div>
+            <div class="empty-lobby-sub">Completa una partita online per vedere lo storico e le variazioni ELO.</div>
+          </div>
+        ` : `
+          <div class="history-list">
+            ${state.recentMatches.map((m) => {
+              const mode = modeInfo(m.mode);
+              return `
+                <div class="history-row">
+                  <div class="history-res ${m.won ? 'win' : 'loss'}">${m.won ? 'V' : 'S'}</div>
+                  <div class="history-meta">
+                    <div class="history-title">${esc(mode.short)} vs ${esc(m.opponentSummary)}</div>
+                    <div class="history-sub">${m.score} pt • ${esc(formatDateShort(m.timestampMs))}</div>
+                  </div>
+                  <div class="history-delta ${m.eloDelta >= 0 ? 'pos' : 'neg'}">${m.eloDelta >= 0 ? '+' : ''}${m.eloDelta}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+}
+
 function renderHome() {
   const statusLabel = {
     connected: 'Online',
@@ -712,12 +1048,15 @@ function renderHome() {
           </div>
         </div>
 
-        <button class="nav-btn active" data-action="set-tab" data-tab="TABLES">
+        <button class="nav-btn ${state.activeSection === 'HOME' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">
           <span>Tavoli Aperti</span>
           <span class="count-pill ${state.openTables.length ? '' : 'muted'}">${state.openTables.length}</span>
         </button>
-        <button class="nav-btn" data-action="set-tab" data-tab="PLAY">
-          <span>Crea Tavolo</span>
+        <button class="nav-btn ${state.activeSection === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD">
+          <span>Classifica ELO</span>
+        </button>
+        <button class="nav-btn ${state.activeSection === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE">
+          <span>Profilo & Stats</span>
         </button>
         <button class="nav-btn" data-action="quick-match">
           <span>Partita Veloce</span>
@@ -728,11 +1067,17 @@ function renderHome() {
 
         <div class="sidebar-spacer"></div>
 
-        <div class="sidebar-user">
-          <div class="avatar-sq sm ${avatarColorClass(state.nickname)}">${esc(initialsOf(state.nickname))}</div>
-          <div style="min-width:0">
+        ${renderResourcesCard(true)}
+
+        <div class="sidebar-user" data-action="set-tab" data-tab="PROFILE" style="cursor:pointer">
+          ${renderAvatarHtml(state.nickname, state.avatarUrl, 'sm')}
+          <div style="min-width:0;flex:1">
             <div class="sidebar-user-name">${esc(state.nickname)}</div>
-            <div class="sidebar-user-status"><span class="conn-dot ${state.connectionStatus}"></span>${statusLabel}</div>
+            <div class="sidebar-user-status">
+              <span class="conn-dot ${state.connectionStatus}"></span>
+              <span>${statusLabel}</span>
+              <span class="elo-pill" style="margin-left:auto">${state.elo}</span>
+            </div>
           </div>
         </div>
 
@@ -747,7 +1092,7 @@ function renderHome() {
           <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
           <div>
             <div class="brand-wordmark">Burraco<span>.it</span></div>
-            <div class="brand-sub"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
+            <div class="brand-sub"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel} • <span class="elo-pill">${state.elo}</span></div>
           </div>
         </div>
         <div class="brand-actions">
@@ -757,25 +1102,25 @@ function renderHome() {
       </header>
 
       <nav class="mobile-tabs">
-        <button class="mobile-tab ${state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">
-          Tavoli Aperti (${state.openTables.length})
-        </button>
-        <button class="mobile-tab ${state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY">
-          Crea / Gioca
-        </button>
+        <button class="mobile-tab ${state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">Tavoli (${state.openTables.length})</button>
+        <button class="mobile-tab ${state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY">Gioca</button>
+        <button class="mobile-tab ${state.mobileTab === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD">Classifica</button>
+        <button class="mobile-tab ${state.mobileTab === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE">Profilo</button>
       </nav>
 
       <main class="stage">
-        ${renderInviteCard()}
-
-        <div class="hub-grid">
-          <div class="hub-col ${state.mobileTab === 'TABLES' ? '' : 'mobile-hidden'}">
-            ${renderOpenTablesPanel()}
+        ${renderCapacityWarningBanner()}
+        ${state.activeSection === 'LEADERBOARD' ? renderLeaderboardPanel() : state.activeSection === 'PROFILE' ? renderProfilePanel() : `
+          ${renderInviteCard()}
+          <div class="hub-grid">
+            <div class="hub-col ${state.mobileTab === 'TABLES' ? '' : 'mobile-hidden'}">
+              ${renderOpenTablesPanel()}
+            </div>
+            <div class="hub-col ${state.mobileTab === 'PLAY' ? '' : 'mobile-hidden'}">
+              ${renderCreateTablePanel()}
+            </div>
           </div>
-          <div class="hub-col ${state.mobileTab === 'PLAY' ? '' : 'mobile-hidden'}">
-            ${renderCreateTablePanel()}
-          </div>
-        </div>
+        `}
       </main>
     </div>
   `;
@@ -858,13 +1203,11 @@ function renderLobby() {
                 const status = seat.isBot ? 'BOT' : (seat.connected ? 'ONLINE' : 'OFFLINE');
                 return `
                   <button class="seat-card ${isMe ? 'me' : ''}" data-action="swap-seat" data-seat="${seat.seatIndex}" ${isMe ? 'disabled' : ''}>
-                    <div class="avatar-sq sm ${occupied ? avatarColorClass(seat.name) : ''}" style="${occupied ? '' : 'background:var(--bg-panel);color:var(--text-muted);border:1px dashed var(--border)'}">
-                      ${occupied ? esc(initialsOf(seat.name)) : '+'}
-                    </div>
+                    ${occupied ? renderAvatarHtml(seat.name, seat.avatarUrl, 'sm') : '<div class="avatar-sq sm" style="background:var(--bg-panel);color:var(--text-muted);border:1px dashed var(--border)">+</div>'}
                     <div class="seat-meta">
                       <div class="seat-team">${esc(seat.teamLabel)}</div>
                       <div class="seat-name ${occupied ? '' : 'empty'}">
-                        ${occupied ? `${esc(seat.name)}${isMe ? ' (Tu)' : ''}` : 'In attesa di un ospite...'}
+                        ${occupied ? `${esc(seat.name)}${isMe ? ' (Tu)' : ''} <span class="elo-pill">${seat.elo || 1200}</span>` : 'In attesa di un ospite...'}
                       </div>
                     </div>
                     ${occupied ? `<span class="seat-status ${seat.connected ? '' : 'offline'}">${status}</span>` : ''}
@@ -1037,10 +1380,10 @@ function renderGameTable() {
           const oppClockClass = isCurrent ? (g.turnSecondsRemaining <= 10 ? 'urgent' : 'active') : '';
           return `
             <div class="player-strip ${isCurrent ? 'active' : ''}">
-              <div class="avatar-sq sm ${avatarColorClass(p.name)}">${esc(initialsOf(p.name))}</div>
+              ${renderAvatarHtml(p.name, p.avatarUrl, 'sm')}
               <div class="opp-meta">
                 <div class="opp-role ${isPartner ? 'partner' : ''}">${role}</div>
-                <div class="opp-name">${esc(p.name)}</div>
+                <div class="opp-name">${esc(p.name)} <span class="elo-pill">${p.elo || 1200}</span></div>
               </div>
               <span class="opp-count">${p.cardCount}</span>
               ${(showClock && isCurrent) ? `<span class="clock-box ${oppClockClass}">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
@@ -1173,9 +1516,58 @@ document.addEventListener('click', (e) => {
       toggleFullscreen();
       break;
 
-    case 'set-tab':
-      state.mobileTab = el.dataset.tab;
+    case 'set-tab': {
+      const tab = el.dataset.tab;
+      state.mobileTab = tab;
+      if (tab === 'LEADERBOARD') {
+        state.activeSection = 'LEADERBOARD';
+        fetchLeaderboard();
+      } else if (tab === 'PROFILE') {
+        state.activeSection = 'PROFILE';
+        fetchProfile();
+      } else {
+        state.activeSection = 'HOME';
+      }
       render();
+      break;
+    }
+
+    case 'refresh-leaderboard':
+      fetchLeaderboard();
+      break;
+
+    case 'refresh-profile':
+      fetchProfile();
+      break;
+
+    case 'login-oauth': {
+      const provider = el.dataset.provider;
+      const enabled = provider === 'google' ? state.authProviders.google : state.authProviders.facebook;
+      if (!enabled) {
+        showToast(`Login ${provider === 'google' ? 'Google' : 'Facebook'} non ancora configurato su questo server`);
+        return;
+      }
+      window.location.href = el.dataset.url;
+      break;
+    }
+
+    case 'logout':
+      fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' })
+        .finally(() => {
+          state.authenticated = false;
+          state.provider = 'GUEST';
+          state.avatarUrl = null;
+          state.profileData = null;
+          state.recentMatches = [];
+          const freshId = crypto.randomUUID ? crypto.randomUUID() : `guest_${Date.now()}`;
+          state.playerId = freshId;
+          localStorage.setItem('burraco_player_id', freshId);
+          showToast('Disconnesso dall\'account');
+          if (ws) {
+            ws.close();
+          }
+          render();
+        });
       break;
 
     case 'filter-tables':
@@ -1184,6 +1576,7 @@ document.addEventListener('click', (e) => {
       break;
 
     case 'refresh-tables':
+      fetchServerResources();
       ensureConnected(() => sendRaw({ type: 'list_open_tables' }));
       break;
 
@@ -1409,7 +1802,19 @@ if ('serviceWorker' in navigator) {
 }
 
 render();
+if (initialAuthError) {
+  showToast(initialAuthError);
+  window.history.replaceState({}, '', window.location.pathname);
+} else if (initialAuthOk) {
+  state.activeSection = 'PROFILE';
+  state.mobileTab = 'PROFILE';
+  showToast(`Accesso effettuato con ${initialAuthOk === 'google' ? 'Google' : 'Facebook'}!`);
+  window.history.replaceState({}, '', window.location.pathname);
+}
 if (initialJoin) {
   loadInvitePreview(initialJoin);
 }
+fetchProfile();
+fetchLeaderboard();
+fetchServerResources();
 ensureConnected();

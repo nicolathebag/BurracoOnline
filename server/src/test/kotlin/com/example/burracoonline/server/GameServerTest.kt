@@ -3,12 +3,15 @@ package com.example.burracoonline.server
 import com.example.burracoonline.shared.engine.GameAction
 import com.example.burracoonline.shared.model.GameMode
 import com.example.burracoonline.shared.model.TurnPhase
+import com.example.burracoonline.shared.protocol.AuthProvider
 import com.example.burracoonline.shared.protocol.BurracoJson
 import com.example.burracoonline.shared.protocol.ClientMessage
+import com.example.burracoonline.shared.protocol.MatchHistoryEntry
 import com.example.burracoonline.shared.protocol.ServerMessage
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
+import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
@@ -85,8 +88,146 @@ class GameServerTest {
         assertTrue(appJs.contains("share-link"))
         assertTrue(appJs.contains("copy-link"))
         assertTrue(appJs.contains("Solo tramite link"))
+        assertTrue(appJs.contains("Classifica"))
+        assertTrue(appJs.contains("Profilo"))
+        assertTrue(appJs.contains("/auth/google"))
+        assertTrue(appJs.contains("/auth/facebook"))
+        assertTrue(appJs.contains("server_resources"))
+        assertTrue(appJs.contains("Risorse Server"))
         assertTrue(appJs.contains("Mazzo"))
         assertTrue(!appJs.contains("tallone", ignoreCase = true))
+    }
+
+    @Test
+    fun `enforces max tables limit and broadcasts server resources`() = testApplication {
+        val manager = GameServerManager(botActionDelayMs = 50L, maxTablesOverride = 1)
+        application { burracoModule(manager = manager) }
+        val wsClient = createClient { install(WebSockets) }
+
+        val initialRes = client.get("/api/resources").bodyAsText()
+        assertTrue(initialRes.contains("\"activeTables\":0"))
+        assertTrue(initialRes.contains("\"maxTables\":1"))
+        assertTrue(initialRes.contains("\"level\":\"OPTIMAL\""))
+
+        coroutineScope {
+            val codeReady = kotlinx.coroutines.CompletableDeferred<String>()
+            val bobDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+            val aliceJob = async {
+                wsClient.webSocket("/ws") {
+                    sendMsg(ClientMessage.Authenticate("Alice"))
+                    awaitMsg<ServerMessage.Authenticated>()
+                    awaitMsg<ServerMessage.OpenTablesUpdated>()
+                    val r0 = awaitMsg<ServerMessage.ServerResourcesUpdated>().resources
+                    assertEquals(0, r0.activeTables)
+
+                    sendMsg(ClientMessage.CreateRoom(GameMode.ONE_VS_ONE, isPublic = true, tableName = "Tavolo Unico"))
+                    val room = awaitMsg<ServerMessage.RoomUpdated>().room
+                    val r1 = awaitMsg<ServerMessage.ServerResourcesUpdated>().resources
+                    assertEquals(1, r1.activeTables)
+                    assertEquals(0, r1.availableTables)
+                    assertEquals(com.example.burracoonline.shared.protocol.CapacityLevel.FULL, r1.level)
+                    assertTrue(!r1.warningMessage.isNullOrBlank())
+
+                    codeReady.complete(room.roomCode)
+                    bobDone.await()
+                }
+            }
+
+            val bobJob = async {
+                val code = codeReady.await()
+                wsClient.webSocket("/ws") {
+                    sendMsg(ClientMessage.Authenticate("Bob"))
+                    awaitMsg<ServerMessage.Authenticated>()
+                    awaitMsg<ServerMessage.OpenTablesUpdated>()
+                    val rFull = awaitMsg<ServerMessage.ServerResourcesUpdated>().resources
+                    assertEquals(com.example.burracoonline.shared.protocol.CapacityLevel.FULL, rFull.level)
+
+                    sendMsg(ClientMessage.CreateRoom(GameMode.ONE_VS_ONE, isPublic = true, tableName = "Secondo Tavolo"))
+                    val err = awaitMsg<ServerMessage.ErrorMessage>()
+                    assertTrue(err.message.contains("Limite", ignoreCase = true))
+
+                    val stillOne = client.get("/api/resources").bodyAsText()
+                    assertTrue(stillOne.contains("\"activeTables\":1"))
+
+                    // Existing open table can still be joined
+                    sendMsg(ClientMessage.JoinRoom(code))
+                    val joined = awaitMsg<ServerMessage.RoomUpdated>().room
+                    assertEquals(2, joined.seats.count { it.playerId != null })
+                    bobDone.complete(Unit)
+                }
+            }
+
+            aliceJob.await()
+            bobJob.await()
+        }
+    }
+
+    @Test
+    fun `auth providers profile leaderboard and logout endpoints work`() = testApplication {
+        val repo = FilePlayerRepository(null)
+        val authConfig = AuthConfig(
+            publicBaseUrl = "http://localhost:8080",
+            sessionSecret = "test-secret-key-for-hmac-12345",
+            googleClientId = null,
+            googleClientSecret = null,
+            facebookAppId = null,
+            facebookAppSecret = null
+        )
+        val authService = AuthService(authConfig)
+
+        val guest = repo.ensureGuestProfile("g1", "Mario")
+        repo.recordRoundBurracos("g1", clean = 1, semiClean = 1, dirty = 0)
+        repo.recordMatchResult(
+            "g1",
+            MatchHistoryEntry("m1", GameMode.ONE_VS_ONE, won = true, score = 1050, eloDelta = 20, eloAfter = 1220, opponentSummary = "Luigi", timestampMs = 1000L),
+            pointsScored = 1050
+        )
+        assertEquals("g1", guest.playerId)
+
+        // Upgrade guest via Google OAuth upsert preserving stats
+        val linked = repo.upsertOAuthProfile(
+            provider = AuthProvider.GOOGLE,
+            providerUserId = "google-sub-123",
+            nickname = "Mario Rossi",
+            email = "mario@example.com",
+            avatarUrl = "https://example.com/avatar.png",
+            linkGuestPlayerId = "g1"
+        )
+        assertEquals("g1", linked.playerId)
+        assertEquals(AuthProvider.GOOGLE, linked.provider)
+        assertEquals(1220, linked.elo)
+        assertEquals(1, linked.wins)
+
+        // Cookie signing & tamper check
+        val signed = authService.signSessionCookie("g1")
+        assertEquals("g1", authService.verifySessionCookie(signed))
+        assertEquals(null, authService.verifySessionCookie("${signed}tampered"))
+
+        application {
+            burracoModule(
+                manager = GameServerManager(botActionDelayMs = 50L, playerRepository = repo),
+                playerRepository = repo,
+                authService = authService
+            )
+        }
+
+        val providers = client.get("/auth/providers")
+        assertEquals(HttpStatusCode.OK, providers.status)
+        assertTrue(providers.bodyAsText().contains("\"google\":false"))
+
+        val meGuest = client.get("/auth/me?guestId=g1")
+        assertEquals(HttpStatusCode.OK, meGuest.status)
+        assertTrue(meGuest.bodyAsText().contains("Mario Rossi"))
+        assertTrue(meGuest.bodyAsText().contains("1220"))
+
+        val leaderboard = client.get("/api/leaderboard")
+        assertEquals(HttpStatusCode.OK, leaderboard.status)
+        assertTrue(leaderboard.bodyAsText().contains("Mario Rossi"))
+        assertTrue(leaderboard.bodyAsText().contains("\"totalBurracos\":2"))
+
+        val logout = client.post("/auth/logout")
+        assertEquals(HttpStatusCode.OK, logout.status)
     }
 
     @Test

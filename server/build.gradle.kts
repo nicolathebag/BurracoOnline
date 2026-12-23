@@ -28,7 +28,10 @@ dependencies {
     implementation(libs.ktor.server.websockets)
     implementation(libs.ktor.server.content.negotiation)
     implementation(libs.ktor.server.status.pages)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.cio)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.postgresql)
     implementation(libs.logback.classic)
 
     testImplementation(libs.junit)

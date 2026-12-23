@@ -48,7 +48,9 @@ data class PlayerSeat(
     val seatIndex: Int,
     val teamId: String,
     val isBot: Boolean = false,
-    val connected: Boolean = true
+    val connected: Boolean = true,
+    val elo: Int = 1200,
+    val avatarUrl: String? = null
 )
 
 @Serializable
@@ -141,7 +143,9 @@ data class BurracoGameState(
                     cardCount = hands[seat.playerId]?.size ?: 0,
                     isBot = seat.isBot,
                     connected = seat.connected,
-                    individualScore = individualScores[seat.playerId] ?: 0
+                    individualScore = individualScores[seat.playerId] ?: 0,
+                    elo = seat.elo,
+                    avatarUrl = seat.avatarUrl
                 )
             },
             drawPileCount = drawPile.size,
@@ -169,7 +173,9 @@ data class ClientPlayerView(
     val cardCount: Int,
     val isBot: Boolean,
     val connected: Boolean,
-    val individualScore: Int
+    val individualScore: Int,
+    val elo: Int = 1200,
+    val avatarUrl: String? = null
 )
 
 @Serializable
