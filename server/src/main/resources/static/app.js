@@ -870,17 +870,18 @@ function renderCardHtml(card, opts = {}) {
     return `
       <div class="${cls}" ${attrs}>
         <div class="card-corner">
-          <span class="card-rank" style="font-size:${compact ? '9px' : '11px'}">J</span>
-          <span class="card-suit-sm">★</span>
+          ${compact
+            ? '<span class="card-rank" style="font-size:9px;letter-spacing:0">JOLLY</span><span class="card-suit-sm">★</span>'
+            : '<span class="card-rank" style="font-size:12px">★</span><span class="card-suit-sm" style="font-size:8px;letter-spacing:0.2px">JOLLY</span>'}
         </div>
         <div class="card-center">
           <span style="font-size:${compact ? '18px' : '26px'}">🃏</span>
-          ${!compact ? '<span class="card-joker-label">JOKER</span>' : ''}
+          ${!compact ? '<span class="card-joker-label">JOLLY</span>' : ''}
         </div>
         ${!compact ? `
           <div class="card-corner-bottom">
-            <span class="card-rank" style="font-size:11px">J</span>
-            <span class="card-suit-sm">★</span>
+            <span class="card-rank" style="font-size:12px">★</span>
+            <span class="card-suit-sm" style="font-size:8px;letter-spacing:0.2px">JOLLY</span>
           </div>
         ` : ''}
       </div>
