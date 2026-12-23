@@ -356,7 +356,7 @@ function renderServerTrafficLight(compact = false, iconOnly = false) {
       ? 'Pochi tavoli disponibili'
       : 'Nuovi tavoli disponibili';
   const subText = r ? `${r.activeTables}/${r.maxTables} tavoli` : 'Verifica stato...';
-  const tooltip = r ? `${statusText} (${subText})` : statusText;
+  const tooltip = `Semaforo stato server — ${statusText} (${subText}). Verde: ok, Giallo: quasi pieno, Rosso: limite tavoli.`;
 
   const lightHtml = `
     <span class="traffic-light ${iconOnly ? 'horizontal' : ''}" role="img" aria-label="${esc(tooltip)}">
@@ -367,11 +367,11 @@ function renderServerTrafficLight(compact = false, iconOnly = false) {
   `;
 
   if (iconOnly) {
-    return `<div class="traffic-pill" title="${esc(tooltip)}">${lightHtml}</div>`;
+    return `<div class="traffic-pill" data-tooltip="${esc(tooltip)}" title="${esc(tooltip)}">${lightHtml}</div>`;
   }
 
   return `
-    <div class="traffic-widget ${compact ? 'compact' : ''} ${level}" title="${esc(tooltip)}">
+    <div class="traffic-widget ${compact ? 'compact' : ''} ${level}" data-tooltip="${esc(tooltip)}" title="${esc(tooltip)}">
       ${lightHtml}
       <div class="traffic-text">
         <div class="traffic-label">${esc(statusText)}</div>
@@ -549,6 +549,67 @@ function renderToast() {
   if (!host) return;
   host.innerHTML = state.toast ? `<div class="toast">${esc(state.toast)}</div>` : '';
 }
+
+let activeTooltipEl = null;
+
+function hideTooltip() {
+  const box = document.getElementById('tooltip-box');
+  if (box) {
+    box.classList.remove('visible');
+    box.setAttribute('aria-hidden', 'true');
+  }
+  activeTooltipEl = null;
+}
+
+function showTooltipFor(el) {
+  const text = el?.getAttribute('data-tooltip');
+  const box = document.getElementById('tooltip-box');
+  if (!text || !box) return;
+
+  activeTooltipEl = el;
+  box.textContent = text;
+  box.style.left = '0px';
+  box.style.top = '0px';
+  box.classList.add('visible');
+  box.setAttribute('aria-hidden', 'false');
+
+  const rect = el.getBoundingClientRect();
+  const tipRect = box.getBoundingClientRect();
+  const margin = 8;
+
+  let left = rect.left + rect.width / 2 - tipRect.width / 2;
+  left = Math.max(margin, Math.min(left, window.innerWidth - tipRect.width - margin));
+
+  let top = rect.bottom + 7;
+  if (top + tipRect.height + margin > window.innerHeight) {
+    top = rect.top - tipRect.height - 7;
+  }
+  top = Math.max(margin, top);
+
+  box.style.left = `${Math.round(left)}px`;
+  box.style.top = `${Math.round(top)}px`;
+}
+
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType === 'touch') return;
+  const target = e.target.closest('[data-tooltip]');
+  if (target) showTooltipFor(target);
+});
+
+document.addEventListener('pointerout', (e) => {
+  if (!activeTooltipEl) return;
+  const nextTarget = e.relatedTarget?.closest?.('[data-tooltip]');
+  if (nextTarget !== activeTooltipEl) hideTooltip();
+});
+
+document.addEventListener('focusin', (e) => {
+  const target = e.target.closest?.('[data-tooltip]');
+  if (target) showTooltipFor(target);
+});
+
+document.addEventListener('focusout', hideTooltip);
+document.addEventListener('pointerdown', hideTooltip);
+window.addEventListener('scroll', hideTooltip, true);
 
 async function toggleFullscreen() {
   try {
@@ -890,14 +951,14 @@ function renderOpenTablesPanel() {
                   <div class="table-row-name">${esc(t.tableName)}</div>
                   <div class="table-row-meta">
                     <span class="mode-badge">${esc(m.short)}</span>
-                    <span class="elo-pill">${t.hostElo || 1200}</span>
+                    <span class="elo-pill" data-tooltip="Valutazione ELO di ${esc(t.hostName)}">${t.hostElo || 1200}</span>
                     <span>${t.targetScore} pt</span>
-                    <span class="mode-badge">${t.showAllDiscards ? 'Scarti: tutti' : 'Scarti: ultima'}</span>
-                    <span class="seat-dots" title="${t.seatedCount}/${t.maxPlayers} giocatori">${dots}</span>
+                    <span class="mode-badge" data-tooltip="${t.showAllDiscards ? 'Tutte le carte negli scarti sono visibili' : 'Negli scarti si vede solo l\'ultima carta'}">${t.showAllDiscards ? 'Scarti: tutti' : 'Scarti: ultima'}</span>
+                    <span class="seat-dots" data-tooltip="Posti occupati al tavolo: ${t.seatedCount} su ${t.maxPlayers}">${dots}</span>
                     <span>${t.seatedCount}/${t.maxPlayers}</span>
                   </div>
                 </div>
-                <button class="btn btn-primary btn-sm" data-action="join-open-table" data-code="${esc(t.roomCode)}">Siediti</button>
+                <button class="btn btn-primary btn-sm" data-action="join-open-table" data-code="${esc(t.roomCode)}" data-tooltip="Entra e siediti a questo tavolo">Siediti</button>
               </div>
             `;
           }).join('')}
@@ -1251,37 +1312,37 @@ function renderHome() {
           <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
           <div>
             <div class="brand-wordmark">Burraco Online — FIBUR 18+11</div>
-            <div class="brand-sub"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
+            <div class="brand-sub" data-tooltip="Stato connessione al server di gioco"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
           </div>
         </div>
         <div class="brand-actions">
           ${renderServerTrafficLight(true, true)}
-          <button class="btn btn-secondary btn-sm" data-action="toggle-fullscreen" aria-label="Schermo intero">${state.isFullscreen ? '⤡ Esci' : '⛶ Full'}</button>
-          ${state.installPrompt ? '<button class="btn btn-primary btn-sm" data-action="install-pwa">Installa</button>' : ''}
+          <button class="btn btn-secondary btn-sm" data-action="toggle-fullscreen" data-tooltip="${state.isFullscreen ? 'Esci dalla modalità schermo intero' : 'Attiva la modalità schermo intero'}" aria-label="Schermo intero">${state.isFullscreen ? '⤡ Esci' : '⛶ Full'}</button>
+          ${state.installPrompt ? '<button class="btn btn-primary btn-sm" data-action="install-pwa" data-tooltip="Installa Burraco Online sul dispositivo">Installa</button>' : ''}
         </div>
       </header>
 
       <nav class="win-menubar">
-        <button class="menu-btn ${state.activeSection === 'HOME' && state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">
+        <button class="menu-btn ${state.activeSection === 'HOME' && state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES" data-tooltip="Elenco tavoli pubblici in attesa di ospiti">
           <span>Tavoli (${state.openTables.length})</span>
         </button>
-        <button class="menu-btn ${state.activeSection === 'HOME' && state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY">
+        <button class="menu-btn ${state.activeSection === 'HOME' && state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY" data-tooltip="Crea un nuovo tavolo o unisciti con codice">
           <span>Crea / Gioca</span>
         </button>
-        <button class="menu-btn ${state.activeSection === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD">
+        <button class="menu-btn ${state.activeSection === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD" data-tooltip="Classifica generale dei giocatori per ELO">
           <span>Classifica</span>
         </button>
-        <button class="menu-btn ${state.activeSection === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE">
+        <button class="menu-btn ${state.activeSection === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE" data-tooltip="Profilo, statistiche, storico partite e login">
           <span>Profilo</span>
         </button>
-        <button class="menu-btn menu-shortcut" data-action="quick-match">
+        <button class="menu-btn menu-shortcut" data-action="quick-match" data-tooltip="Trova subito altri giocatori online">
           <span>Partita Veloce</span>
         </button>
-        <button class="menu-btn menu-shortcut" data-action="play-bots">
+        <button class="menu-btn menu-shortcut" data-action="play-bots" data-tooltip="Avvia subito un tavolo contro i Bot">
           <span>Vs Bot</span>
         </button>
         <div class="menu-spacer"></div>
-        <div class="menu-user" data-action="set-tab" data-tab="PROFILE" title="Apri profilo">
+        <div class="menu-user" data-action="set-tab" data-tab="PROFILE" data-tooltip="Apri il tuo profilo e il tuo punteggio ELO">
           ${renderAvatarHtml(state.nickname, state.avatarUrl, 'sm')}
           <span class="menu-user-name">${esc(state.nickname)}</span>
           <span class="elo-pill">${state.elo}</span>
@@ -1335,12 +1396,12 @@ function renderLobby() {
       <main class="stage">
         <div class="lobby-wrap">
           <div class="lobby-header">
-            <button class="btn-icon" data-action="leave" aria-label="Esci">←</button>
+            <button class="btn-icon" data-action="leave" data-tooltip="Esci dal tavolo e torna alla schermata principale" aria-label="Esci">←</button>
             <div>
               <h2 class="lobby-title">${esc(displayName)}</h2>
               <p class="lobby-sub">${esc(m.title)} • Punteggio per vincere: ${room.targetScore} pt • Scarti: ${room.showAllDiscards ? 'Vedi tutti' : 'Solo ultima'}</p>
             </div>
-            <button class="btn-icon push-right ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" title="Schermo intero" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
+            <button class="btn-icon push-right ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" data-tooltip="${state.isFullscreen ? 'Esci da schermo intero' : 'Attiva schermo intero'}" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
           </div>
 
           <div class="panel room-code-card">
@@ -1357,9 +1418,9 @@ function renderLobby() {
               <div class="field-label" style="margin-bottom:0">Link di invito condivisibile</div>
               <div class="share-link-box">${esc(getInviteUrl(room.roomCode))}</div>
               <div class="share-actions-row">
-                <button class="btn btn-primary btn-sm" data-action="share-link">Condividi Link</button>
-                <button class="btn btn-secondary btn-sm" data-action="copy-link">Copia Link</button>
-                <button class="btn btn-outline btn-sm" data-action="copy-code">Copia Codice</button>
+                <button class="btn btn-primary btn-sm" data-action="share-link" data-tooltip="Invia il link del tavolo con WhatsApp o menu di condivisione">Condividi Link</button>
+                <button class="btn btn-secondary btn-sm" data-action="copy-link" data-tooltip="Copia negli appunti il link diretto del tavolo">Copia Link</button>
+                <button class="btn btn-outline btn-sm" data-action="copy-code" data-tooltip="Copia negli appunti il codice a 6 caratteri">Copia Codice</button>
               </div>
             </div>
           </div>
@@ -1423,12 +1484,17 @@ function renderMeldSection(title, team, canAttach) {
         <div class="melds-strip">
           ${team.melds.map((meld) => {
             const b = BURRACO_META[meld.burracoType];
+            const bTip = meld.burracoType === 'CLEAN'
+              ? 'Burraco Pulito (+200 pt): almeno 7 carte senza matta'
+              : meld.burracoType === 'SEMI_CLEAN'
+                ? 'Burraco Semipulito (+150 pt): almeno 7 carte naturali + 1 matta'
+                : 'Burraco Sporco (+100 pt): almeno 7 carte con 1 matta';
             const celebrate = pendingAnim.celebrateMeldIds.has(meld.id);
-            const attrs = canAttach ? `data-action="attach-meld" data-meld-id="${esc(meld.id)}"` : '';
+            const attrs = canAttach ? `data-action="attach-meld" data-meld-id="${esc(meld.id)}" data-tooltip="Clicca per attaccare le carte selezionate a questo gioco"` : '';
             return `
               <div class="meld-box ${canAttach ? 'attachable' : ''} ${celebrate ? 'burraco-just-formed' : ''}" ${attrs}>
                 <div class="meld-meta">
-                  ${b ? `<span class="burraco-badge ${meld.burracoType}">${b.label} +${b.bonus}</span>` : ''}
+                  ${b ? `<span class="burraco-badge ${meld.burracoType}" data-tooltip="${esc(bTip)}">${b.label} +${b.bonus}</span>` : ''}
                   ${canAttach ? '<span class="attach-hint">+ Attacca</span>' : ''}
                 </div>
                 <div class="meld-cards">
@@ -1539,9 +1605,9 @@ function renderGameTable() {
           <div class="hud-title">${esc(mode.short)} • Smazzata ${g.roundNumber}</div>
           <div class="hud-scores">${esc(scoreSummary)}</div>
         </div>
-        <button class="btn-icon ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" title="Schermo intero" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
-        <button class="btn-icon" data-action="toggle-chat" aria-label="Chat rapida">💬</button>
-        <button class="btn-icon" data-action="leave" aria-label="Esci">⎋</button>
+        <button class="btn-icon ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" data-tooltip="${state.isFullscreen ? 'Esci dalla modalità schermo intero' : 'Attiva la modalità schermo intero'}" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
+        <button class="btn-icon" data-action="toggle-chat" data-tooltip="Apri chat rapida con frasi predefinite" aria-label="Chat rapida">💬</button>
+        <button class="btn-icon" data-action="leave" data-tooltip="Abbandona la partita e torna ai tavoli" aria-label="Esci">⎋</button>
         ${state.chatOpen ? `
           <div class="chat-popover">
             ${QUICK_PHRASES.map((p) => `<button class="chat-option" data-action="send-chat" data-msg="${esc(p)}">${esc(p)}</button>`).join('')}
@@ -1567,10 +1633,10 @@ function renderGameTable() {
               ${renderAvatarHtml(p.name, p.avatarUrl, 'sm')}
               <div class="opp-meta">
                 <div class="opp-role ${isPartner ? 'partner' : ''}">${role}</div>
-                <div class="opp-name">${esc(p.name)} <span class="elo-pill">${p.elo || 1200}</span></div>
+                <div class="opp-name">${esc(p.name)} <span class="elo-pill" data-tooltip="Valutazione ELO di ${esc(p.name)}">${p.elo || 1200}</span></div>
               </div>
-              <span class="opp-count">${p.cardCount}</span>
-              ${(showClock && isCurrent) ? `<span class="clock-box ${oppClockClass}">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
+              <span class="opp-count" data-tooltip="Carte in mano a ${esc(p.name)}">${p.cardCount}</span>
+              ${(showClock && isCurrent) ? `<span class="clock-box ${oppClockClass}" data-tooltip="Tempo rimanente per il turno di ${esc(p.name)}">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
             </div>
           `;
         }).join('')}
@@ -1580,7 +1646,7 @@ function renderGameTable() {
         <div class="solitaire-piles-row">
           <div class="pile-slot">
             <span class="pile-label">Mazzo</span>
-            <div id="deck-pile" class="card-back ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-deck"' : ''}>
+            <div id="deck-pile" class="card-back ${canDraw ? 'clickable' : ''}" data-tooltip="${canDraw ? `Clicca per pescare 1 carta dal mazzo (${g.drawPileCount} rimaste)` : `Mazzo: ${g.drawPileCount} carte rimaste`}" ${canDraw ? 'data-action="draw-deck"' : ''}>
               <div class="card-back-inner">
                 <span class="card-back-count">${g.drawPileCount}</span>
               </div>
@@ -1591,15 +1657,15 @@ function renderGameTable() {
             <div class="discard-header">
               <span class="pile-label">Scarti (${typeof g.discardPileCount === 'number' ? g.discardPileCount : g.discardPile.length}) • ${g.showAllDiscards ? 'Tutti visibili' : 'Solo ultima'}</span>
             </div>
-            ${!topDiscard ? '<div id="discard-pile" class="empty-discard">Vuoto</div>' : (
+            ${!topDiscard ? '<div id="discard-pile" class="empty-discard" data-tooltip="Monte scarti vuoto">Vuoto</div>' : (
               g.showAllDiscards
-                ? `<div id="discard-pile" class="discard-fan ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
+                ? `<div id="discard-pile" class="discard-fan ${canDraw ? 'clickable' : ''}" data-tooltip="${canDraw ? 'Clicca per raccogliere tutte le carte dagli scarti' : 'Carte attualmente negli scarti'}" ${canDraw ? 'data-action="draw-discard"' : ''}>
                     ${g.discardPile.map((c, idx) => renderCardHtml(c, {
                       pileTop: true,
                       animClass: (idx === g.discardPile.length - 1 && pendingAnim.newDiscardId === c.id) ? 'card-anim-discard' : ''
                     })).join('')}
                   </div>`
-                : `<div id="discard-pile" class="discard-wrap ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
+                : `<div id="discard-pile" class="discard-wrap ${canDraw ? 'clickable' : ''}" data-tooltip="${canDraw ? 'Clicca per raccogliere tutte le carte dagli scarti' : 'Ultima carta scartata (le precedenti sono coperte)'}" ${canDraw ? 'data-action="draw-discard"' : ''}>
                     ${renderCardHtml(topDiscard, {
                       pileTop: true,
                       animClass: pendingAnim.newDiscardId === topDiscard.id ? 'card-anim-discard' : ''
@@ -1613,7 +1679,7 @@ function renderGameTable() {
             <span class="pile-label">Pozzetti</span>
             ${g.remainingPotSizes.length === 0
               ? '<span id="pots-pile" class="pile-label" style="opacity:0.7">Tutti presi</span>'
-              : `<div id="pots-pile" class="pots-chips">${g.remainingPotSizes.map((sz) => `<div class="pot-mini-card ${sz === 18 ? 'solo-18' : ''}">${sz}</div>`).join('')}</div>`}
+              : `<div id="pots-pile" class="pots-chips">${g.remainingPotSizes.map((sz) => `<div class="pot-mini-card ${sz === 18 ? 'solo-18' : ''}" data-tooltip="${sz === 18 ? 'Pozzetto da 18 carte: va al primo giocatore che esaurisce la mano (3 giocatori FIBUR)' : 'Pozzetto da 11 carte: si prende svuotando la mano'}">${sz}</div>`).join('')}</div>`}
             ${soloPlayer ? `<span class="solo-tag">Solo: ${esc(soloPlayer.name)}</span>` : ''}
           </div>
         </div>
@@ -1630,14 +1696,14 @@ function renderGameTable() {
 
       <div class="status-bar">
         <div class="hint-banner ${isMyTurn ? 'my-turn' : ''}">${esc(hint)}</div>
-        ${(showClock && isMyTurn) ? `<span class="clock-box ${myClockClass}">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
+        ${(showClock && isMyTurn) ? `<span class="clock-box ${myClockClass}" data-tooltip="Tempo rimanente per completare il tuo turno">${formatClock(g.turnSecondsRemaining)}</span>` : ''}
       </div>
 
       <div class="action-bar">
-        <button class="btn btn-primary btn-grow" data-action="play-meld" ${canPlayMeld ? '' : 'disabled'}>Cala</button>
-        <button class="btn btn-danger btn-grow" data-action="discard" ${canDiscard ? '' : 'disabled'}>Scarta</button>
-        ${selCount > 0 ? '<button class="btn btn-outline btn-tool" data-action="clear-sel" aria-label="Deseleziona">✕</button>' : ''}
-        <button class="btn btn-secondary btn-tool" data-action="toggle-sort">Ord: ${state.sortMode === 'SUIT' ? 'Seme' : 'Valore'}</button>
+        <button class="btn btn-primary btn-grow" data-action="play-meld" data-tooltip="Cala sul tuo piano le carte selezionate (minimo 3)" ${canPlayMeld ? '' : 'disabled'}>Cala</button>
+        <button class="btn btn-danger btn-grow" data-action="discard" data-tooltip="Scarta la carta selezionata e passa il turno" ${canDiscard ? '' : 'disabled'}>Scarta</button>
+        ${selCount > 0 ? '<button class="btn btn-outline btn-tool" data-action="clear-sel" data-tooltip="Deseleziona tutte le carte in mano" aria-label="Deseleziona">✕</button>' : ''}
+        <button class="btn btn-secondary btn-tool" data-action="toggle-sort" data-tooltip="Cambia ordinamento delle carte in mano (per seme o per valore)">Ord: ${state.sortMode === 'SUIT' ? 'Seme' : 'Valore'}</button>
       </div>
 
       <div class="hand-tray">
@@ -1659,6 +1725,7 @@ function renderGameTable() {
 }
 
 function render() {
+  hideTooltip();
   const root = document.getElementById('app');
   if (!root) return;
 

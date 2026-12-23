@@ -65,6 +65,7 @@ class GameServerTest {
         assertTrue(indexBody.contains("Burraco Online"))
         assertTrue(indexBody.contains("manifest.webmanifest"))
         assertTrue(indexBody.contains("flight-layer"))
+        assertTrue(indexBody.contains("tooltip-box"))
 
         val info = client.get("/api/info")
         assertEquals(HttpStatusCode.OK, info.status)
@@ -107,6 +108,7 @@ class GameServerTest {
         assertTrue(appJs.contains("JOKER"))
         assertTrue(appJs.contains("computeGameAnimations"))
         assertTrue(appJs.contains("launchCardFlights"))
+        assertTrue(appJs.contains("data-tooltip"))
         assertTrue(appJs.contains("Mazzo"))
         assertTrue(!appJs.contains("JOLLY", ignoreCase = true))
         assertTrue(!appJs.contains("pin-badge", ignoreCase = true))
@@ -115,6 +117,7 @@ class GameServerTest {
         val stylesCss = client.get("/styles.css").bodyAsText()
         assertTrue(stylesCss.contains("cardDealIn"))
         assertTrue(stylesCss.contains("flying-card"))
+        assertTrue(stylesCss.contains("#tooltip-box"))
     }
 
     @Test
