@@ -54,7 +54,7 @@ object BurracoEngine {
         mode: GameMode,
         players: List<PlayerSeat>,
         targetScore: Int = 1005,
-        showAllDiscards: Boolean = false,
+        showAllDiscards: Boolean = true,
         random: Random = Random.Default
     ): BurracoGameState {
         require(players.size == mode.playerCount) {
@@ -179,7 +179,7 @@ object BurracoEngine {
         players: List<PlayerSeat>,
         teams: List<TeamState>,
         individualScores: Map<String, Int>,
-        showAllDiscards: Boolean = false,
+        showAllDiscards: Boolean = true,
         random: Random
     ): BurracoGameState {
         val deck = DeckFactory.createFullDeck().shuffled(random).toMutableList()

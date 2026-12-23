@@ -64,7 +64,7 @@ class GameServerManager(
         val elo: Int,
         val avatarUrl: String?,
         val gamesPlayed: Int,
-        val showAllDiscards: Boolean = false
+        val showAllDiscards: Boolean = true
     )
 
     private class RoomSeat(
@@ -86,7 +86,7 @@ class GameServerManager(
         val targetScore: Int,
         var hostPlayerId: String,
         val seats: MutableList<RoomSeat>,
-        val showAllDiscards: Boolean = false,
+        val showAllDiscards: Boolean = true,
         var gameState: BurracoGameState? = null,
         var turnRemainingSeconds: Int = 60,
         var tickJob: Job? = null,

@@ -107,7 +107,7 @@ const state = {
   authBusy: false,
   selectedMode: 'ONE_VS_ONE',
   selectedTargetScore: 1005,
-  showAllDiscards: false,
+  showAllDiscards: true,
   tableNameInput: '',
   tableIsPublic: true,
   lobbyFilterMode: 'ALL',
@@ -1010,8 +1010,8 @@ function renderCreateTablePanel() {
       <div>
         <span class="field-label">Monte scarti</span>
         <div class="seg-row">
-          <button class="seg-btn ${!state.showAllDiscards ? 'selected' : ''}" data-action="set-show-discards" data-show="false">Solo ultima</button>
           <button class="seg-btn ${state.showAllDiscards ? 'selected' : ''}" data-action="set-show-discards" data-show="true">Vedi tutti</button>
+          <button class="seg-btn ${!state.showAllDiscards ? 'selected' : ''}" data-action="set-show-discards" data-show="false">Solo ultima</button>
         </div>
       </div>
 

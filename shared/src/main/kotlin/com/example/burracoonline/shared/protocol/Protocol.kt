@@ -36,7 +36,7 @@ data class OpenTableInfo(
     val maxPlayers: Int,
     val hostElo: Int = 1200,
     val hostAvatarUrl: String? = null,
-    val showAllDiscards: Boolean = false
+    val showAllDiscards: Boolean = true
 )
 
 @Serializable
@@ -49,7 +49,7 @@ data class RoomSnapshot(
     val hostPlayerId: String,
     val seats: List<RoomSeatInfo>,
     val gameStarted: Boolean = false,
-    val showAllDiscards: Boolean = false
+    val showAllDiscards: Boolean = true
 )
 
 @Serializable
@@ -68,7 +68,7 @@ sealed class ClientMessage {
         val targetScore: Int = 1005,
         val isPublic: Boolean = true,
         val tableName: String = "",
-        val showAllDiscards: Boolean = false
+        val showAllDiscards: Boolean = true
     ) : ClientMessage()
 
     @Serializable
@@ -104,7 +104,7 @@ sealed class ClientMessage {
     data class JoinMatchmaking(
         val mode: GameMode,
         val targetScore: Int = 1005,
-        val showAllDiscards: Boolean = false
+        val showAllDiscards: Boolean = true
     ) : ClientMessage()
 
     @Serializable
