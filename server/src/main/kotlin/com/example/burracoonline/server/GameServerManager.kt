@@ -144,14 +144,11 @@ class GameServerManager(
         val tableRatio = activeTables.toDouble() / maxTables.coerceAtLeast(1)
 
         val (level, warning) = when {
-            activeTables >= maxTables -> {
-                CapacityLevel.FULL to "Limite massimo raggiunto ($activeTables/$maxTables tavoli attivi). Siediti a un tavolo aperto o riprova tra poco!"
-            }
-            memPercent >= maxRamUsagePercentToCreate -> {
-                CapacityLevel.FULL to "Risorse server quasi esaurite (RAM al $memPercent%). Siediti a un tavolo aperto o riprova tra poco!"
+            activeTables >= maxTables || memPercent >= maxRamUsagePercentToCreate -> {
+                CapacityLevel.FULL to "Limite massimo tavoli raggiunto ($activeTables/$maxTables). Siediti a un tavolo aperto o riprova tra poco!"
             }
             tableRatio >= 0.70 || memPercent >= 75 -> {
-                CapacityLevel.HIGH to "Server quasi pieno: $activeTables/$maxTables tavoli attivi (RAM $memPercent%)."
+                CapacityLevel.HIGH to "Server quasi pieno: pochi tavoli disponibili ($activeTables/$maxTables)."
             }
             else -> CapacityLevel.OPTIMAL to null
         }

@@ -136,6 +136,158 @@ let reconnectTimer = null;
 let pendingActionAfterOpen = null;
 let manualClose = false;
 
+// Transient per-render animation plan (cleared after each render consumes it)
+let pendingAnim = createEmptyAnim();
+
+function createEmptyAnim() {
+  return {
+    isDeal: false,
+    enteredHandIds: new Set(),
+    newMeldCardIds: new Set(),
+    celebrateMeldIds: new Set(),
+    newDiscardId: null,
+    flights: []
+  };
+}
+
+function resetPendingAnim() {
+  pendingAnim = createEmptyAnim();
+}
+
+function collectMeldMaps(gameState) {
+  const cardIds = new Set();
+  const meldBurraco = new Map();
+  for (const team of gameState?.teams || []) {
+    for (const meld of team.melds || []) {
+      meldBurraco.set(meld.id, meld.burracoType);
+      for (const c of meld.cards || []) {
+        cardIds.add(c.id);
+      }
+    }
+  }
+  return { cardIds, meldBurraco };
+}
+
+function computeGameAnimations(prev, next) {
+  const plan = createEmptyAnim();
+  if (!prev || prev.matchId !== next.matchId || prev.roundNumber !== next.roundNumber) {
+    plan.isDeal = true;
+    pendingAnim = plan;
+    return;
+  }
+
+  // Hand additions
+  const prevHandIds = new Set((prev.myHand || []).map((c) => c.id));
+  for (const c of next.myHand || []) {
+    if (!prevHandIds.has(c.id)) {
+      plan.enteredHandIds.add(c.id);
+    }
+  }
+
+  const prevDiscardCount = typeof prev.discardPileCount === 'number' ? prev.discardPileCount : (prev.discardPile || []).length;
+  const nextDiscardCount = typeof next.discardPileCount === 'number' ? next.discardPileCount : (next.discardPile || []).length;
+  const prevTop = (prev.discardPile || []).length > 0 ? prev.discardPile[prev.discardPile.length - 1] : null;
+  const nextTop = (next.discardPile || []).length > 0 ? next.discardPile[next.discardPile.length - 1] : null;
+  const potTaken = (next.remainingPotSizes || []).length < (prev.remainingPotSizes || []).length;
+  const deckDrew = next.drawPileCount < prev.drawPileCount;
+  const discardDrew = nextDiscardCount < prevDiscardCount;
+
+  // My flight source
+  if (plan.enteredHandIds.size > 0) {
+    if (potTaken) {
+      plan.flights.push({ fromSelector: '#pots-pile', toSelector: '.hand-tray', isBack: true });
+    } else if (deckDrew) {
+      plan.flights.push({ fromSelector: '#deck-pile', toSelector: '.hand-tray', isBack: true });
+    } else if (discardDrew && prevTop) {
+      plan.flights.push({ fromSelector: '#discard-pile', toSelector: '.hand-tray', card: prevTop });
+    }
+  }
+
+  // Opponent flights
+  const prevPlayers = new Map((prev.players || []).map((p) => [p.playerId, p]));
+  let discarderId = null;
+  for (const p of next.players || []) {
+    const oldP = prevPlayers.get(p.playerId);
+    if (!oldP) continue;
+    if (p.playerId !== next.viewerPlayerId && p.cardCount > oldP.cardCount) {
+      const targetSel = `[data-player-id="${p.playerId}"]`;
+      if (potTaken) {
+        plan.flights.push({ fromSelector: '#pots-pile', toSelector: targetSel, isBack: true });
+      } else if (deckDrew) {
+        plan.flights.push({ fromSelector: '#deck-pile', toSelector: targetSel, isBack: true });
+      } else if (discardDrew && prevTop) {
+        plan.flights.push({ fromSelector: '#discard-pile', toSelector: targetSel, card: prevTop });
+      }
+    }
+    if (p.cardCount < oldP.cardCount) {
+      discarderId = p.playerId;
+    }
+  }
+
+  // Discard landing animation
+  if (nextDiscardCount > prevDiscardCount && nextTop && nextTop.id !== prevTop?.id) {
+    plan.newDiscardId = nextTop.id;
+    const fromPlayer = discarderId || prev.currentPlayerId;
+    const fromSelector = fromPlayer === next.viewerPlayerId ? '.hand-tray' : `[data-player-id="${fromPlayer}"]`;
+    plan.flights.push({ fromSelector, toSelector: '#discard-pile', card: nextTop });
+  }
+
+  // Melds diff & Burraco celebration
+  const prevMelds = collectMeldMaps(prev);
+  const nextMelds = collectMeldMaps(next);
+  for (const id of nextMelds.cardIds) {
+    if (!prevMelds.cardIds.has(id)) {
+      plan.newMeldCardIds.add(id);
+    }
+  }
+  for (const [meldId, bType] of nextMelds.meldBurraco.entries()) {
+    if (bType && bType !== 'NONE' && prevMelds.meldBurraco.get(meldId) !== bType) {
+      plan.celebrateMeldIds.add(meldId);
+    }
+  }
+
+  pendingAnim = plan;
+}
+
+function launchCardFlights(flights, fromRects) {
+  if (!flights || flights.length === 0) return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = document.getElementById('flight-layer');
+  if (!layer) return;
+
+  for (const f of flights) {
+    const startRect = fromRects.get(f.fromSelector);
+    const toEl = document.querySelector(f.toSelector);
+    if (!startRect || !toEl) continue;
+    const endRect = toEl.getBoundingClientRect();
+
+    const startX = startRect.left + startRect.width / 2 - 30;
+    const startY = startRect.top + startRect.height / 2 - 44;
+    const endX = endRect.left + endRect.width / 2 - 30;
+    const endY = endRect.top + endRect.height / 2 - 44;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'flying-card';
+    wrapper.innerHTML = f.isBack
+      ? '<div class="card-back"><div class="card-back-inner"></div></div>'
+      : renderCardHtml(f.card, { pileTop: true });
+    wrapper.style.transform = `translate3d(${startX}px, ${startY}px, 0) scale(0.88)`;
+    wrapper.style.opacity = '0.96';
+    layer.appendChild(wrapper);
+
+    // Force layout before starting CSS transition
+    wrapper.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      wrapper.style.transform = `translate3d(${endX}px, ${endY}px, 0) scale(1)`;
+      wrapper.style.opacity = '0.25';
+    });
+
+    setTimeout(() => {
+      wrapper.remove();
+    }, 360);
+  }
+}
+
 function esc(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -195,39 +347,36 @@ function fetchServerResources() {
     .catch(() => {});
 }
 
-function renderResourcesCard(compact = false) {
+function renderServerTrafficLight(compact = false, iconOnly = false) {
   const r = state.serverResources;
-  if (!r) return '';
-  const levelLabel = r.level === 'FULL' ? 'PIENO' : r.level === 'HIGH' ? 'ALTO CARICO' : 'OTTIMALE';
-  const tablePct = Math.min(100, Math.round((r.activeTables / Math.max(1, r.maxTables)) * 100));
-  const ramPct = Math.min(100, Math.max(0, r.memoryUsagePercent));
-  const ramLevel = ramPct >= 88 ? 'FULL' : ramPct >= 75 ? 'HIGH' : 'OPTIMAL';
+  const level = r?.level || 'OPTIMAL';
+  const statusText = level === 'FULL'
+    ? 'Nuovi tavoli bloccati'
+    : level === 'HIGH'
+      ? 'Pochi tavoli disponibili'
+      : 'Nuovi tavoli disponibili';
+  const subText = r ? `${r.activeTables}/${r.maxTables} tavoli` : 'Verifica stato...';
+  const tooltip = r ? `${statusText} (${subText})` : statusText;
+
+  const lightHtml = `
+    <span class="traffic-light ${iconOnly ? 'horizontal' : ''}" role="img" aria-label="${esc(tooltip)}">
+      <span class="lamp red ${level === 'FULL' ? 'on' : ''}"></span>
+      <span class="lamp yellow ${level === 'HIGH' ? 'on' : ''}"></span>
+      <span class="lamp green ${level === 'OPTIMAL' ? 'on' : ''}"></span>
+    </span>
+  `;
+
+  if (iconOnly) {
+    return `<div class="traffic-pill" title="${esc(tooltip)}">${lightHtml}</div>`;
+  }
+
   return `
-    <div class="resources-card ${compact ? 'compact' : ''}">
-      <div class="res-head">
-        <span class="res-title">Risorse Server</span>
-        <span class="res-status-pill ${r.level}">${levelLabel}</span>
+    <div class="traffic-widget ${compact ? 'compact' : ''} ${level}" title="${esc(tooltip)}">
+      ${lightHtml}
+      <div class="traffic-text">
+        <div class="traffic-label">${esc(statusText)}</div>
+        <div class="traffic-sub">${esc(subText)}</div>
       </div>
-      <div class="res-meter">
-        <div class="res-meter-row">
-          <span>Tavoli</span>
-          <strong>${r.activeTables}/${r.maxTables}</strong>
-        </div>
-        <div class="res-bar"><div class="res-bar-fill ${r.level}" style="width:${tablePct}%"></div></div>
-      </div>
-      <div class="res-meter">
-        <div class="res-meter-row">
-          <span>RAM</span>
-          <strong>${r.usedMemoryMb}/${r.maxMemoryMb} MB (${ramPct}%)</strong>
-        </div>
-        <div class="res-bar"><div class="res-bar-fill ${ramLevel}" style="width:${ramPct}%"></div></div>
-      </div>
-      ${!compact ? `
-        <div class="res-foot">
-          <span>Disponibili: ${r.availableTables} tavoli</span>
-          <span>${r.activePlayers} online • ${r.availableProcessors} CPU</span>
-        </div>
-      ` : ''}
     </div>
   `;
 }
@@ -592,6 +741,7 @@ function handleServerMessage(msg) {
       break;
 
     case 'game_state': {
+      computeGameAnimations(state.game, msg.state);
       state.game = msg.state;
       state.matchmaking = null;
       state.screen = 'GAME_TABLE';
@@ -639,7 +789,7 @@ function getSortedHand() {
 }
 
 function renderCardHtml(card, opts = {}) {
-  const { compact = false, pileTop = false, selected = false, selectable = false } = opts;
+  const { compact = false, pileTop = false, selected = false, selectable = false, animClass = '', dealIndex = 0 } = opts;
   const isJoker = card.rank === 'JOKER';
   const isRed = card.suit === 'HEARTS' || card.suit === 'DIAMONDS';
   // NOTE: 2s are intentionally rendered as normal cards (no Pinella highlight or badge).
@@ -648,10 +798,12 @@ function renderCardHtml(card, opts = {}) {
     isJoker ? 'joker' : isRed ? 'red' : 'black',
     compact ? 'compact' : '',
     pileTop ? 'pile-top' : '',
-    selected ? 'selected' : ''
+    selected ? 'selected' : '',
+    animClass
   ].filter(Boolean).join(' ');
 
-  const attrs = selectable ? `data-action="toggle-card" data-card-id="${card.id}"` : '';
+  const styleAttr = animClass === 'card-anim-deal' ? ` style="--deal-i:${dealIndex}"` : '';
+  const attrs = (selectable ? `data-action="toggle-card" data-card-id="${card.id}"` : '') + styleAttr;
 
   if (isJoker) {
     return `
@@ -833,7 +985,7 @@ function renderCreateTablePanel() {
         <button class="btn btn-secondary" data-action="join-room">Entra</button>
       </div>
 
-      ${renderResourcesCard(false)}
+      ${renderServerTrafficLight(false)}
     </div>
   `;
 }
@@ -1122,7 +1274,7 @@ function renderHome() {
 
         <div class="sidebar-spacer"></div>
 
-        ${renderResourcesCard(true)}
+        ${renderServerTrafficLight(true)}
 
         <div class="sidebar-user" data-action="set-tab" data-tab="PROFILE" style="cursor:pointer">
           ${renderAvatarHtml(state.nickname, state.avatarUrl, 'sm')}
@@ -1151,6 +1303,7 @@ function renderHome() {
           </div>
         </div>
         <div class="brand-actions">
+          ${renderServerTrafficLight(true, true)}
           <button class="btn ${state.isFullscreen ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="toggle-fullscreen" aria-label="Schermo intero">${state.isFullscreen ? '⤡ Esci' : '⛶ Full'}</button>
           ${state.installPrompt ? '<button class="btn btn-secondary btn-sm" data-action="install-pwa">Installa</button>' : ''}
         </div>
@@ -1298,15 +1451,19 @@ function renderMeldSection(title, team, canAttach) {
         <div class="melds-strip">
           ${team.melds.map((meld) => {
             const b = BURRACO_META[meld.burracoType];
+            const celebrate = pendingAnim.celebrateMeldIds.has(meld.id);
             const attrs = canAttach ? `data-action="attach-meld" data-meld-id="${esc(meld.id)}"` : '';
             return `
-              <div class="meld-box ${canAttach ? 'attachable' : ''}" ${attrs}>
+              <div class="meld-box ${canAttach ? 'attachable' : ''} ${celebrate ? 'burraco-just-formed' : ''}" ${attrs}>
                 <div class="meld-meta">
                   ${b ? `<span class="burraco-badge ${meld.burracoType}">${b.label} +${b.bonus}</span>` : ''}
                   ${canAttach ? '<span class="attach-hint">+ Attacca</span>' : ''}
                 </div>
                 <div class="meld-cards">
-                  ${meld.cards.map((c) => renderCardHtml(c, { compact: true })).join('')}
+                  ${meld.cards.map((c) => renderCardHtml(c, {
+                    compact: true,
+                    animClass: pendingAnim.newMeldCardIds.has(c.id) ? 'card-anim-meld' : ''
+                  })).join('')}
                 </div>
               </div>
             `;
@@ -1434,7 +1591,7 @@ function renderGameTable() {
                 : isPartner ? 'COMPAGNO' : 'AVVERSARIO';
           const oppClockClass = isCurrent ? (g.turnSecondsRemaining <= 10 ? 'urgent' : 'active') : '';
           return `
-            <div class="player-strip ${isCurrent ? 'active' : ''}">
+            <div class="player-strip ${isCurrent ? 'active' : ''}" data-player-id="${esc(p.playerId)}">
               ${renderAvatarHtml(p.name, p.avatarUrl, 'sm')}
               <div class="opp-meta">
                 <div class="opp-role ${isPartner ? 'partner' : ''}">${role}</div>
@@ -1451,7 +1608,7 @@ function renderGameTable() {
         <div class="solitaire-piles-row">
           <div class="pile-slot">
             <span class="pile-label">Mazzo</span>
-            <div class="card-back ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-deck"' : ''}>
+            <div id="deck-pile" class="card-back ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-deck"' : ''}>
               <div class="card-back-inner">
                 <span class="card-back-count">${g.drawPileCount}</span>
               </div>
@@ -1462,13 +1619,19 @@ function renderGameTable() {
             <div class="discard-header">
               <span class="pile-label">Scarti (${typeof g.discardPileCount === 'number' ? g.discardPileCount : g.discardPile.length}) • ${g.showAllDiscards ? 'Tutti visibili' : 'Solo ultima'}</span>
             </div>
-            ${!topDiscard ? '<div class="empty-discard">Vuoto</div>' : (
+            ${!topDiscard ? '<div id="discard-pile" class="empty-discard">Vuoto</div>' : (
               g.showAllDiscards
-                ? `<div class="discard-fan ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
-                    ${g.discardPile.map((c) => renderCardHtml(c, { pileTop: true })).join('')}
+                ? `<div id="discard-pile" class="discard-fan ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
+                    ${g.discardPile.map((c, idx) => renderCardHtml(c, {
+                      pileTop: true,
+                      animClass: (idx === g.discardPile.length - 1 && pendingAnim.newDiscardId === c.id) ? 'card-anim-discard' : ''
+                    })).join('')}
                   </div>`
-                : `<div class="discard-wrap ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
-                    ${renderCardHtml(topDiscard, { pileTop: true })}
+                : `<div id="discard-pile" class="discard-wrap ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
+                    ${renderCardHtml(topDiscard, {
+                      pileTop: true,
+                      animClass: pendingAnim.newDiscardId === topDiscard.id ? 'card-anim-discard' : ''
+                    })}
                     <span class="discard-count-badge ${canDraw ? 'active' : ''}">${typeof g.discardPileCount === 'number' ? g.discardPileCount : g.discardPile.length}</span>
                   </div>`
             )}
@@ -1477,8 +1640,8 @@ function renderGameTable() {
           <div class="pile-slot pots-area">
             <span class="pile-label">Pozzetti</span>
             ${g.remainingPotSizes.length === 0
-              ? '<span class="pile-label" style="opacity:0.7">Tutti presi</span>'
-              : `<div class="pots-chips">${g.remainingPotSizes.map((sz) => `<div class="pot-mini-card ${sz === 18 ? 'solo-18' : ''}">${sz}</div>`).join('')}</div>`}
+              ? '<span id="pots-pile" class="pile-label" style="opacity:0.7">Tutti presi</span>'
+              : `<div id="pots-pile" class="pots-chips">${g.remainingPotSizes.map((sz) => `<div class="pot-mini-card ${sz === 18 ? 'solo-18' : ''}">${sz}</div>`).join('')}</div>`}
             ${soloPlayer ? `<span class="solo-tag">Solo: ${esc(soloPlayer.name)}</span>` : ''}
           </div>
         </div>
@@ -1500,7 +1663,12 @@ function renderGameTable() {
       </div>
 
       <div class="hand-tray">
-        ${sortedHand.map((c) => renderCardHtml(c, { selected: state.selectedCardIds.has(c.id), selectable: true })).join('')}
+        ${sortedHand.map((c, idx) => renderCardHtml(c, {
+          selected: state.selectedCardIds.has(c.id),
+          selectable: true,
+          animClass: pendingAnim.isDeal ? 'card-anim-deal' : (pendingAnim.enteredHandIds.has(c.id) ? 'card-anim-draw' : ''),
+          dealIndex: idx
+        })).join('')}
       </div>
 
       ${(g.lastRoundSummary && (g.phase === 'ROUND_OVER' || g.phase === 'MATCH_OVER'))
@@ -1521,6 +1689,16 @@ function render() {
   const tableScrollTop = tableCenter ? tableCenter.scrollTop : 0;
   const stageScrollTop = stageEl ? stageEl.scrollTop : 0;
 
+  // Capture source bounding rects before re-render for flying card animations
+  const flightsToRun = pendingAnim.flights.slice();
+  const fromRects = new Map();
+  if (flightsToRun.length > 0 && state.screen === 'GAME_TABLE') {
+    for (const f of flightsToRun) {
+      const el = document.querySelector(f.fromSelector);
+      if (el) fromRects.set(f.fromSelector, el.getBoundingClientRect());
+    }
+  }
+
   let html = '';
   switch (state.screen) {
     case 'HOME': html = renderHome(); break;
@@ -1536,6 +1714,11 @@ function render() {
   if (newHandTray) newHandTray.scrollLeft = handScrollLeft;
   if (newTableCenter) newTableCenter.scrollTop = tableScrollTop;
   if (newStageEl) newStageEl.scrollTop = stageScrollTop;
+
+  if (flightsToRun.length > 0 && state.screen === 'GAME_TABLE') {
+    launchCardFlights(flightsToRun, fromRects);
+  }
+  resetPendingAnim();
 }
 
 document.addEventListener('input', (e) => {

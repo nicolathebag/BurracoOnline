@@ -1765,6 +1765,134 @@ body:-webkit-full-screen,
 .history-delta.neg { color: #ff7b78; }
 
 /* =========================================================
+   Card Animations & Flying Card Layer
+   ========================================================= */
+#flight-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 70;
+  overflow: hidden;
+}
+
+.flying-card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease;
+}
+
+@keyframes cardDealIn {
+  from {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.84) rotate(-6deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes cardDrawPop {
+  0% {
+    opacity: 0.15;
+    transform: translateY(-28px) scale(1.1);
+    box-shadow: 0 0 14px rgba(255, 213, 79, 0.85);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.03);
+    box-shadow: 0 0 10px rgba(255, 213, 79, 0.45);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.42);
+  }
+}
+
+@keyframes cardMeldDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cardDiscardToss {
+  0% {
+    opacity: 0.35;
+    transform: translateY(20px) scale(1.12) rotate(-8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes burracoShimmer {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(255, 213, 79, 0);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(255, 213, 79, 0.9), 0 0 6px rgba(255, 255, 255, 0.7);
+  }
+}
+
+.card-anim-deal {
+  animation: cardDealIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--deal-i, 0) * 32ms);
+}
+
+.card-anim-draw {
+  animation: cardDrawPop 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-anim-meld {
+  animation: cardMeldDrop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-anim-discard {
+  animation: cardDiscardToss 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.meld-box.burraco-just-formed {
+  border-color: #ffd54f;
+  animation: burracoShimmer 900ms ease 2;
+}
+
+.meld-box.burraco-just-formed .burraco-badge {
+  animation: burracoShimmer 750ms ease 2;
+}
+
+@media (hover: hover) {
+  .hand-tray .card:not(.selected):hover {
+    transform: translateY(-7px);
+    z-index: 4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-anim-deal,
+  .card-anim-draw,
+  .card-anim-meld,
+  .card-anim-discard,
+  .meld-box.burraco-just-formed,
+  .meld-box.burraco-just-formed .burraco-badge {
+    animation: none !important;
+  }
+  .flying-card {
+    display: none !important;
+  }
+}
+
+/* =========================================================
    Server Resources Meter & Capacity Warning Banner
    ========================================================= */
 .capacity-banner {
@@ -1789,86 +1917,81 @@ body:-webkit-full-screen,
   color: #ffb8b6;
 }
 
-.resources-card {
+/* Traffic-light server status widget (no RAM/CPU clutter) */
+.traffic-widget {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.resources-card.compact {
-  padding: 9px 10px;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.res-head {
+  border-radius: 9px;
+  padding: 9px 11px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
+}
+.traffic-widget.compact {
+  padding: 7px 9px;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.traffic-widget.HIGH { border-color: rgba(245, 166, 35, 0.55); }
+.traffic-widget.FULL { border-color: rgba(202, 52, 49, 0.65); }
+
+.traffic-pill {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 4px 7px;
+  display: inline-flex;
+  align-items: center;
 }
 
-.res-title {
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--text-secondary);
-}
-
-.res-status-pill {
-  font-size: 9px;
-  font-weight: 900;
-  padding: 2px 6px;
-  border-radius: 4px;
-  letter-spacing: 0.3px;
-}
-.res-status-pill.OPTIMAL { background: rgba(129, 182, 76, 0.18); color: var(--chess-green); }
-.res-status-pill.HIGH { background: rgba(245, 166, 35, 0.2); color: var(--gold); }
-.res-status-pill.FULL { background: rgba(202, 52, 49, 0.25); color: #ff8e8c; }
-
-.res-meter {
-  display: flex;
+.traffic-light {
+  background: #141311;
+  border: 1px solid #3d3b38;
+  border-radius: 999px;
+  padding: 3px;
+  display: inline-flex;
   flex-direction: column;
   gap: 3px;
+  flex-shrink: 0;
+}
+.traffic-light.horizontal {
+  flex-direction: row;
+  padding: 3px 4px;
+  gap: 4px;
 }
 
-.res-meter-row {
+.lamp {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  opacity: 0.2;
+  transition: opacity 0.2s, box-shadow 0.2s;
+}
+.lamp.red { background: #ff4b47; }
+.lamp.yellow { background: #ffc107; }
+.lamp.green { background: #81b64c; }
+
+.lamp.on { opacity: 1; }
+.lamp.red.on { box-shadow: 0 0 7px rgba(255, 75, 71, 0.9); }
+.lamp.yellow.on { box-shadow: 0 0 7px rgba(255, 193, 7, 0.9); }
+.lamp.green.on { box-shadow: 0 0 7px rgba(129, 182, 76, 0.9); }
+
+.traffic-text {
+  min-width: 0;
   display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 600;
+  flex-direction: column;
+  gap: 1px;
 }
-.res-meter-row strong {
+.traffic-label {
+  font-size: 12px;
+  font-weight: 800;
   color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  line-height: 1.15;
 }
-
-.res-bar {
-  height: 6px;
-  background: var(--bg-stage);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.res-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.25s ease;
-}
-.res-bar-fill.OPTIMAL { background: var(--chess-green); }
-.res-bar-fill.HIGH { background: var(--gold); }
-.res-bar-fill.FULL { background: var(--danger); }
-
-.res-foot {
+.traffic-sub {
   font-size: 10px;
   color: var(--text-muted);
-  display: flex;
-  justify-content: space-between;
+  font-weight: 600;
 }
 
 

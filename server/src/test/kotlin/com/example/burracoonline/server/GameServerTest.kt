@@ -64,6 +64,7 @@ class GameServerTest {
         val indexBody = index.bodyAsText()
         assertTrue(indexBody.contains("Burraco Online"))
         assertTrue(indexBody.contains("manifest.webmanifest"))
+        assertTrue(indexBody.contains("flight-layer"))
 
         val info = client.get("/api/info")
         assertEquals(HttpStatusCode.OK, info.status)
@@ -96,15 +97,24 @@ class GameServerTest {
         assertTrue(appJs.contains("/auth/register"))
         assertTrue(appJs.contains("/auth/login"))
         assertTrue(appJs.contains("server_resources"))
-        assertTrue(appJs.contains("Risorse Server"))
+        assertTrue(appJs.contains("traffic-light"))
+        assertTrue(appJs.contains("Nuovi tavoli disponibili"))
+        assertTrue(!appJs.contains("usedMemoryMb"))
+        assertTrue(!appJs.contains("availableProcessors"))
         assertTrue(appJs.contains("set-show-discards"))
         assertTrue(appJs.contains("showAllDiscards"))
         assertTrue(!appJs.contains("set-discard-view"))
         assertTrue(appJs.contains("JOKER"))
+        assertTrue(appJs.contains("computeGameAnimations"))
+        assertTrue(appJs.contains("launchCardFlights"))
         assertTrue(appJs.contains("Mazzo"))
         assertTrue(!appJs.contains("JOLLY", ignoreCase = true))
         assertTrue(!appJs.contains("pin-badge", ignoreCase = true))
         assertTrue(!appJs.contains("tallone", ignoreCase = true))
+
+        val stylesCss = client.get("/styles.css").bodyAsText()
+        assertTrue(stylesCss.contains("cardDealIn"))
+        assertTrue(stylesCss.contains("flying-card"))
     }
 
     @Test
