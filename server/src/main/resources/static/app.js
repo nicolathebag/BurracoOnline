@@ -107,6 +107,7 @@ const state = {
   authBusy: false,
   selectedMode: 'ONE_VS_ONE',
   selectedTargetScore: 1005,
+  showAllDiscards: false,
   tableNameInput: '',
   tableIsPublic: true,
   lobbyFilterMode: 'ALL',
@@ -121,7 +122,6 @@ const state = {
   game: null,
   selectedCardIds: new Set(),
   sortMode: 'SUIT',
-  discardViewMode: localStorage.getItem('burraco_discard_view') || 'TOP', // TOP | ALL
   chatOpen: false,
   toast: null,
   installPrompt: null,
@@ -740,6 +740,7 @@ function renderOpenTablesPanel() {
                     <span class="mode-badge">${esc(m.short)}</span>
                     <span class="elo-pill">${t.hostElo || 1200}</span>
                     <span>${t.targetScore} pt</span>
+                    <span class="mode-badge">${t.showAllDiscards ? 'Scarti: tutti' : 'Scarti: ultima'}</span>
                     <span class="seat-dots" title="${t.seatedCount}/${t.maxPlayers} giocatori">${dots}</span>
                     <span>${t.seatedCount}/${t.maxPlayers}</span>
                   </div>
@@ -789,6 +790,14 @@ function renderCreateTablePanel() {
           ${[1005, 2005].map((pt) => `
             <button class="seg-btn ${state.selectedTargetScore === pt ? 'selected' : ''}" data-action="select-score" data-score="${pt}">${pt} pt</button>
           `).join('')}
+        </div>
+      </div>
+
+      <div>
+        <span class="field-label">Monte scarti</span>
+        <div class="seg-row">
+          <button class="seg-btn ${!state.showAllDiscards ? 'selected' : ''}" data-action="set-show-discards" data-show="false">Solo ultima</button>
+          <button class="seg-btn ${state.showAllDiscards ? 'selected' : ''}" data-action="set-show-discards" data-show="true">Vedi tutti</button>
         </div>
       </div>
 
@@ -1204,7 +1213,7 @@ function renderLobby() {
             <button class="btn-icon" data-action="leave" aria-label="Esci">←</button>
             <div>
               <h2 class="lobby-title">${esc(displayName)}</h2>
-              <p class="lobby-sub">${esc(m.title)} • Punteggio per vincere: ${room.targetScore} pt</p>
+              <p class="lobby-sub">${esc(m.title)} • Punteggio per vincere: ${room.targetScore} pt • Scarti: ${room.showAllDiscards ? 'Vedi tutti' : 'Solo ultima'}</p>
             </div>
             <button class="btn-icon push-right ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen" title="Schermo intero" aria-label="Schermo intero">${state.isFullscreen ? '⤡' : '⛶'}</button>
           </div>
@@ -1451,18 +1460,16 @@ function renderGameTable() {
 
           <div class="pile-slot discard-slot">
             <div class="discard-header">
-              <span class="pile-label">Scarti (${g.discardPile.length})</span>
-              <button class="felt-toggle-btn ${state.discardViewMode === 'TOP' ? 'active' : ''}" data-action="set-discard-view" data-mode="TOP">Solo ultima</button>
-              <button class="felt-toggle-btn ${state.discardViewMode === 'ALL' ? 'active' : ''}" data-action="set-discard-view" data-mode="ALL">Vedi tutti</button>
+              <span class="pile-label">Scarti (${typeof g.discardPileCount === 'number' ? g.discardPileCount : g.discardPile.length}) • ${g.showAllDiscards ? 'Tutti visibili' : 'Solo ultima'}</span>
             </div>
             ${!topDiscard ? '<div class="empty-discard">Vuoto</div>' : (
-              state.discardViewMode === 'ALL'
+              g.showAllDiscards
                 ? `<div class="discard-fan ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
                     ${g.discardPile.map((c) => renderCardHtml(c, { pileTop: true })).join('')}
                   </div>`
                 : `<div class="discard-wrap ${canDraw ? 'clickable' : ''}" ${canDraw ? 'data-action="draw-discard"' : ''}>
                     ${renderCardHtml(topDiscard, { pileTop: true })}
-                    <span class="discard-count-badge ${canDraw ? 'active' : ''}">${g.discardPile.length}</span>
+                    <span class="discard-count-badge ${canDraw ? 'active' : ''}">${typeof g.discardPileCount === 'number' ? g.discardPileCount : g.discardPile.length}</span>
                   </div>`
             )}
           </div>
@@ -1719,6 +1726,11 @@ document.addEventListener('click', (e) => {
       render();
       break;
 
+    case 'set-show-discards':
+      state.showAllDiscards = el.dataset.show === 'true';
+      render();
+      break;
+
     case 'set-visibility':
       state.tableIsPublic = el.dataset.public === 'true';
       render();
@@ -1734,7 +1746,7 @@ document.addEventListener('click', (e) => {
       };
       render();
       ensureConnected(() => {
-        sendRaw({ type: 'join_matchmaking', mode: state.selectedMode, targetScore: state.selectedTargetScore });
+        sendRaw({ type: 'join_matchmaking', mode: state.selectedMode, targetScore: state.selectedTargetScore, showAllDiscards: state.showAllDiscards });
       });
       break;
 
@@ -1753,7 +1765,8 @@ document.addEventListener('click', (e) => {
           mode: state.selectedMode,
           targetScore: state.selectedTargetScore,
           isPublic: state.tableIsPublic,
-          tableName: state.tableNameInput.trim()
+          tableName: state.tableNameInput.trim(),
+          showAllDiscards: state.showAllDiscards
         });
       });
       break;
@@ -1766,7 +1779,8 @@ document.addEventListener('click', (e) => {
           mode: state.selectedMode,
           targetScore: state.selectedTargetScore,
           isPublic: false,
-          tableName: 'Partita vs Bot'
+          tableName: 'Partita vs Bot',
+          showAllDiscards: state.showAllDiscards
         });
       });
       break;
@@ -1883,12 +1897,6 @@ document.addEventListener('click', (e) => {
 
     case 'toggle-sort':
       state.sortMode = state.sortMode === 'SUIT' ? 'RANK' : 'SUIT';
-      render();
-      break;
-
-    case 'set-discard-view':
-      state.discardViewMode = el.dataset.mode === 'ALL' ? 'ALL' : 'TOP';
-      localStorage.setItem('burraco_discard_view', state.discardViewMode);
       render();
       break;
 

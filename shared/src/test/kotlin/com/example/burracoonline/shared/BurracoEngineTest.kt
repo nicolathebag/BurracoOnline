@@ -137,6 +137,33 @@ class BurracoEngineTest {
     }
 
     @Test
+    fun `client view respects showAllDiscards table rule`() {
+        val discards = listOf(
+            Card(901, 0, Suit.HEARTS, Rank.FOUR),
+            Card(902, 0, Suit.CLUBS, Rank.NINE),
+            Card(903, 0, Suit.SPADES, Rank.KING)
+        )
+        val hiddenState = BurracoEngine.startMatch(
+            "m_hidden",
+            GameMode.ONE_VS_ONE,
+            seats(GameMode.ONE_VS_ONE),
+            showAllDiscards = false,
+            random = Random(5)
+        ).copy(discardPile = discards)
+        val hiddenView = hiddenState.toClientView("p0")
+        assertTrue(!hiddenView.showAllDiscards)
+        assertEquals(1, hiddenView.discardPile.size)
+        assertEquals(903, hiddenView.discardPile.first().id)
+        assertEquals(3, hiddenView.discardPileCount)
+
+        val visibleState = hiddenState.copy(showAllDiscards = true)
+        val visibleView = visibleState.toClientView("p0")
+        assertTrue(visibleView.showAllDiscards)
+        assertEquals(3, visibleView.discardPile.size)
+        assertEquals(3, visibleView.discardPileCount)
+    }
+
+    @Test
     fun `bots complete full rounds cleanly in all three modes`() {
         for (mode in GameMode.entries) {
             var state: BurracoGameState = BurracoEngine.startMatch(

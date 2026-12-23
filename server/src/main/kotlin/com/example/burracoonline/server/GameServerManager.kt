@@ -63,7 +63,8 @@ class GameServerManager(
         val targetScore: Int,
         val elo: Int,
         val avatarUrl: String?,
-        val gamesPlayed: Int
+        val gamesPlayed: Int,
+        val showAllDiscards: Boolean = false
     )
 
     private class RoomSeat(
@@ -85,6 +86,7 @@ class GameServerManager(
         val targetScore: Int,
         var hostPlayerId: String,
         val seats: MutableList<RoomSeat>,
+        val showAllDiscards: Boolean = false,
         var gameState: BurracoGameState? = null,
         var turnRemainingSeconds: Int = 60,
         var tickJob: Job? = null,
@@ -196,7 +198,8 @@ class GameServerManager(
             seatedCount = seats.count { it.playerId != null },
             maxPlayers = mode.playerCount,
             hostElo = hostSeat?.elo ?: EloCalculator.INITIAL_ELO,
-            hostAvatarUrl = hostSeat?.avatarUrl
+            hostAvatarUrl = hostSeat?.avatarUrl,
+            showAllDiscards = showAllDiscards
         )
     }
 
@@ -402,7 +405,8 @@ class GameServerManager(
             mode = msg.mode,
             targetScore = msg.targetScore.coerceIn(300, 3005),
             hostPlayerId = playerId,
-            seats = seats
+            seats = seats,
+            showAllDiscards = msg.showAllDiscards
         )
         rooms[code] = room
         playerRoomCode[playerId] = code
@@ -613,7 +617,8 @@ class GameServerManager(
                 targetScore = msg.targetScore,
                 elo = session.elo,
                 avatarUrl = session.avatarUrl,
-                gamesPlayed = session.gamesPlayed
+                gamesPlayed = session.gamesPlayed,
+                showAllDiscards = msg.showAllDiscards
             )
         )
 
@@ -651,7 +656,8 @@ class GameServerManager(
                 mode = msg.mode,
                 targetScore = matched.first().targetScore.coerceIn(300, 3005),
                 hostPlayerId = matched.first().playerId,
-                seats = seats
+                seats = seats,
+                showAllDiscards = matched.first().showAllDiscards
             )
             rooms[code] = room
             matched.forEach { playerRoomCode[it.playerId] = code }
@@ -750,7 +756,8 @@ class GameServerManager(
             matchId = room.roomCode,
             mode = room.mode,
             players = playerSeats,
-            targetScore = room.targetScore
+            targetScore = room.targetScore,
+            showAllDiscards = room.showAllDiscards
         )
         room.turnRemainingSeconds = turnTimeoutSeconds
 
@@ -1031,7 +1038,8 @@ class GameServerManager(
                     avatarUrl = seat.avatarUrl
                 )
             },
-            gameStarted = room.gameState != null
+            gameStarted = room.gameState != null,
+            showAllDiscards = room.showAllDiscards
         )
         val msg = ServerMessage.RoomUpdated(snapshot)
         for (seat in room.seats) {

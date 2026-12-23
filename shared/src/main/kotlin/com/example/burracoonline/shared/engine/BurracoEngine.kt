@@ -54,6 +54,7 @@ object BurracoEngine {
         mode: GameMode,
         players: List<PlayerSeat>,
         targetScore: Int = 1005,
+        showAllDiscards: Boolean = false,
         random: Random = Random.Default
     ): BurracoGameState {
         require(players.size == mode.playerCount) {
@@ -74,6 +75,7 @@ object BurracoEngine {
             players = seatedPlayers,
             teams = initialTeams,
             individualScores = baseIndividualScores,
+            showAllDiscards = showAllDiscards,
             random = random
         )
     }
@@ -107,6 +109,7 @@ object BurracoEngine {
             players = freshPlayers,
             teams = freshTeams,
             individualScores = state.individualScores,
+            showAllDiscards = state.showAllDiscards,
             random = random
         )
         return EngineResult.Success(nextState)
@@ -176,6 +179,7 @@ object BurracoEngine {
         players: List<PlayerSeat>,
         teams: List<TeamState>,
         individualScores: Map<String, Int>,
+        showAllDiscards: Boolean = false,
         random: Random
     ): BurracoGameState {
         val deck = DeckFactory.createFullDeck().shuffled(random).toMutableList()
@@ -215,6 +219,7 @@ object BurracoEngine {
             threePlayerSoloPlayerId = null,
             individualScores = individualScores,
             nextMeldSequence = 1,
+            showAllDiscards = showAllDiscards,
             lastActionSummary = "Smazzata $roundNumber iniziata. Tocca a ${players[startingPlayerIndex].name}.",
             lastRoundSummary = null
         )

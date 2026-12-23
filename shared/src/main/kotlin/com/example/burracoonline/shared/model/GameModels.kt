@@ -112,6 +112,7 @@ data class BurracoGameState(
     val threePlayerSoloPlayerId: String? = null,
     val individualScores: Map<String, Int> = emptyMap(),
     val nextMeldSequence: Int = 1,
+    val showAllDiscards: Boolean = false,
     val lastActionSummary: String = "",
     val lastRoundSummary: RoundScoreSummary? = null
 ) {
@@ -149,7 +150,9 @@ data class BurracoGameState(
                 )
             },
             drawPileCount = drawPile.size,
-            discardPile = discardPile,
+            discardPile = if (showAllDiscards) discardPile else discardPile.takeLast(1),
+            discardPileCount = discardPile.size,
+            showAllDiscards = showAllDiscards,
             remainingPotSizes = pots.map { it.cards.size },
             teams = teams,
             currentPlayerId = currentPlayer.playerId,
@@ -189,6 +192,8 @@ data class ClientGameState(
     val players: List<ClientPlayerView>,
     val drawPileCount: Int,
     val discardPile: List<Card>,
+    val discardPileCount: Int = discardPile.size,
+    val showAllDiscards: Boolean = false,
     val remainingPotSizes: List<Int>,
     val teams: List<TeamState>,
     val currentPlayerId: String,

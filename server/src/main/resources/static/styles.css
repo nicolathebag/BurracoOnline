@@ -909,6 +909,7 @@ body:-webkit-full-screen,
   margin: 0;
   display: flex;
   flex-direction: column;
+  font-family: "Tahoma", "MS Sans Serif", "Verdana", "Segoe UI", sans-serif;
   background: radial-gradient(ellipse at 50% 35%, #0e8a3e 0%, #076c2e 58%, #044f20 100%);
   padding: calc(var(--safe-top) + 4px) calc(var(--safe-right) + 8px) calc(var(--safe-bottom) + 6px) calc(var(--safe-left) + 8px);
   gap: 6px;
@@ -1232,7 +1233,8 @@ body:-webkit-full-screen,
   flex-shrink: 0;
   user-select: none;
   cursor: pointer;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: "Trebuchet MS", "Arial Narrow", "Tahoma", sans-serif;
+  letter-spacing: -0.4px;
   transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
   display: flex;
   flex-direction: column;
@@ -1271,7 +1273,7 @@ body:-webkit-full-screen,
   transform: rotate(180deg);
 }
 
-.card-rank { font-size: 16px; font-weight: 900; }
+.card-rank { font-size: 16px; font-weight: 800; letter-spacing: -0.7px; }
 .card-suit-sm { font-size: 12px; font-weight: 700; }
 
 .card-center {
