@@ -1311,8 +1311,8 @@ function renderHome() {
         <div class="brand-left">
           <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
           <div>
-            <div class="brand-wordmark">Burraco Online — FIBUR 18+11</div>
-            <div class="brand-sub" data-tooltip="Stato connessione al server di gioco"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
+            <div class="brand-wordmark">Burraco Online</div>
+            <div class="brand-sub" data-tooltip="Stato connessione al server di gioco">Circolo Italiano • FIBUR 18+11 • <span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
           </div>
         </div>
         <div class="brand-actions">
@@ -1481,31 +1481,33 @@ function renderMeldSection(title, team, canAttach) {
     <div class="melds-section ${canAttach ? 'attachable' : ''}">
       <div class="melds-title">${esc(title)}</div>
       ${team.melds.length === 0 ? '<div class="melds-empty">Nessun gioco calato</div>' : `
-        <div class="melds-strip">
-          ${team.melds.map((meld) => {
-            const b = BURRACO_META[meld.burracoType];
-            const bTip = meld.burracoType === 'CLEAN'
-              ? 'Burraco Pulito (+200 pt): almeno 7 carte senza matta'
-              : meld.burracoType === 'SEMI_CLEAN'
-                ? 'Burraco Semipulito (+150 pt): almeno 7 carte naturali + 1 matta'
-                : 'Burraco Sporco (+100 pt): almeno 7 carte con 1 matta';
-            const celebrate = pendingAnim.celebrateMeldIds.has(meld.id);
-            const attrs = canAttach ? `data-action="attach-meld" data-meld-id="${esc(meld.id)}" data-tooltip="Clicca per attaccare le carte selezionate a questo gioco"` : '';
-            return `
-              <div class="meld-box ${canAttach ? 'attachable' : ''} ${celebrate ? 'burraco-just-formed' : ''}" ${attrs}>
-                <div class="meld-meta">
-                  ${b ? `<span class="burraco-badge ${meld.burracoType}" data-tooltip="${esc(bTip)}">${b.label} +${b.bonus}</span>` : ''}
-                  ${canAttach ? '<span class="attach-hint">+ Attacca</span>' : ''}
+        <div class="melds-strip-scroll">
+          <div class="melds-strip">
+            ${team.melds.map((meld) => {
+              const b = BURRACO_META[meld.burracoType];
+              const bTip = meld.burracoType === 'CLEAN'
+                ? 'Burraco Pulito (+200 pt): almeno 7 carte senza matta'
+                : meld.burracoType === 'SEMI_CLEAN'
+                  ? 'Burraco Semipulito (+150 pt): almeno 7 carte naturali + 1 matta'
+                  : 'Burraco Sporco (+100 pt): almeno 7 carte con 1 matta';
+              const celebrate = pendingAnim.celebrateMeldIds.has(meld.id);
+              const attrs = canAttach ? `data-action="attach-meld" data-meld-id="${esc(meld.id)}" data-tooltip="Clicca per attaccare le carte selezionate a questo gioco"` : '';
+              return `
+                <div class="meld-box ${canAttach ? 'attachable' : ''} ${celebrate ? 'burraco-just-formed' : ''}" ${attrs}>
+                  <div class="meld-meta">
+                    ${b ? `<span class="burraco-badge ${meld.burracoType}" data-tooltip="${esc(bTip)}">${b.label} +${b.bonus}</span>` : ''}
+                    ${canAttach ? '<span class="attach-hint">+ Attacca</span>' : ''}
+                  </div>
+                  <div class="meld-cards">
+                    ${meld.cards.map((c) => renderCardHtml(c, {
+                      compact: true,
+                      animClass: pendingAnim.newMeldCardIds.has(c.id) ? 'card-anim-meld' : ''
+                    })).join('')}
+                  </div>
                 </div>
-                <div class="meld-cards">
-                  ${meld.cards.map((c) => renderCardHtml(c, {
-                    compact: true,
-                    animClass: pendingAnim.newMeldCardIds.has(c.id) ? 'card-anim-meld' : ''
-                  })).join('')}
-                </div>
-              </div>
-            `;
-          }).join('')}
+              `;
+            }).join('')}
+          </div>
         </div>
       `}
     </div>
@@ -1643,7 +1645,11 @@ function renderGameTable() {
       </div>
 
       <div class="table-center">
-        <div class="solitaire-piles-row">
+        <div class="board-zone opp-board">
+          ${otherTeams.map((t) => renderMeldSection(`Piano avversari (${t.name})${t.tookPot ? ' • Pozzetto preso' : ''}`, t, false)).join('')}
+        </div>
+
+        <div class="table-center-strip">
           <div class="pile-slot">
             <span class="pile-label">Mazzo</span>
             <div id="deck-pile" class="card-back ${canDraw ? 'clickable' : ''}" data-tooltip="${canDraw ? `Clicca per pescare 1 carta dal mazzo (${g.drawPileCount} rimaste)` : `Mazzo: ${g.drawPileCount} carte rimaste`}" ${canDraw ? 'data-action="draw-deck"' : ''}>
@@ -1684,13 +1690,8 @@ function renderGameTable() {
           </div>
         </div>
 
-        <div class="facing-boards">
-          <div class="board-half my-board">
-            ${myTeam ? renderMeldSection(`Il tuo piano (${myTeam.name})${myTeam.tookPot ? ' • Pozzetto preso' : ''}`, myTeam, canAttach) : ''}
-          </div>
-          <div class="board-half opp-board">
-            ${otherTeams.map((t) => renderMeldSection(`Piano avversari (${t.name})${t.tookPot ? ' • Pozzetto preso' : ''}`, t, false)).join('')}
-          </div>
+        <div class="board-zone my-board">
+          ${myTeam ? renderMeldSection(`Il tuo piano (${myTeam.name})${myTeam.tookPot ? ' • Pozzetto preso' : ''}`, myTeam, canAttach) : ''}
         </div>
       </div>
 
