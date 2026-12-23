@@ -4,11 +4,7 @@ WORKDIR /app
 # Copy Gradle wrapper and version catalog only (exclude gradle-daemon-jvm.properties requiring JDK 25)
 COPY gradle/wrapper ./gradle/wrapper
 COPY gradle/libs.versions.toml ./gradle/libs.versions.toml
-COPY gradlew gradle.properties ./
-
-# Use JVM-only root build and settings scripts (no Android SDK / :app required)
-COPY server/docker-build.gradle.kts ./build.gradle.kts
-COPY server/docker-settings.gradle.kts ./settings.gradle.kts
+COPY gradlew gradle.properties build.gradle.kts settings.gradle.kts ./
 
 COPY shared ./shared
 COPY server ./server

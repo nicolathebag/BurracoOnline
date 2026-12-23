@@ -1,7 +1,7 @@
 .git
 .gradle
 .idea
-app
+.kotlin
 build
 **/build
 local.properties
