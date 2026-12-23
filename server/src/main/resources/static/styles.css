@@ -1524,7 +1524,33 @@ body:-webkit-full-screen,
 }
 .provider-badge.GOOGLE { background: rgba(255, 255, 255, 0.92); color: #202124; }
 .provider-badge.FACEBOOK { background: #1877f2; color: #ffffff; }
+.provider-badge.EMAIL { background: rgba(129, 182, 76, 0.22); color: var(--chess-green); }
 .provider-badge.GUEST { background: var(--bg-elevated); color: var(--text-secondary); }
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
 
 .oauth-stack {
   display: flex;

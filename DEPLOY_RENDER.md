@@ -38,8 +38,10 @@ Apri nel browser:
 - **PC / Mac:** usa l'icona di installazione nella barra indirizzi del browser.
 - **Link d'invito:** dentro una stanza privata premi **Invita** per copiare un link diretto `https://<tuo-servizio>.onrender.com/?join=CODICE` da inviare su WhatsApp.
 
-## 6. Login Google, Facebook e Database persistente (opzionale)
-La PWA funziona subito anche da **Ospite** (con classifica e statistiche salvate in locale su file JSON). Per attivare **login Google / Facebook** e rendere la classifica persistente ai riavvii su Render, aggiungi queste variabili ambiente nella scheda **Environment** del servizio Render:
+## 6. Login Email/Password, Google, Facebook e Database persistente
+La PWA include subito sia **Ospite** sia la registrazione/accesso classico **Email + Password** (password salvate con hash sicuro `PBKDF2-SHA256`, nessuna chiave esterna richiesta).
+
+Per rendere profili/classifica persistenti ai riavvii su Render e attivare anche **Google / Facebook**, aggiungi queste variabili ambiente nella scheda **Environment** del servizio Render:
 
 - `PUBLIC_BASE_URL` = `https://<tuo-servizio>.onrender.com`
 - `SESSION_SECRET` = una stringa casuale lunga (es. 32+ caratteri) per firmare i cookie di sessione

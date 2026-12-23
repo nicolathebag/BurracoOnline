@@ -30,6 +30,13 @@ interface PlayerRepository {
         avatarUrl: String?,
         linkGuestPlayerId: String? = null
     ): PlayerProfile
+    suspend fun registerEmailAccount(
+        email: String,
+        nickname: String,
+        passwordHash: String,
+        linkGuestPlayerId: String? = null
+    ): Result<PlayerProfile>
+    suspend fun findEmailCredentials(email: String): Pair<PlayerProfile, String>?
     suspend fun updateNickname(playerId: String, nickname: String): PlayerProfile?
     suspend fun recordRoundBurracos(playerId: String, clean: Int, semiClean: Int, dirty: Int)
     suspend fun recordMatchResult(playerId: String, entry: MatchHistoryEntry, pointsScored: Int): PlayerProfile?
@@ -40,13 +47,15 @@ interface PlayerRepository {
 @Serializable
 private data class FileStorageSnapshot(
     val profiles: Map<String, PlayerProfile> = emptyMap(),
-    val matches: Map<String, List<MatchHistoryEntry>> = emptyMap()
+    val matches: Map<String, List<MatchHistoryEntry>> = emptyMap(),
+    val passwordHashes: Map<String, String> = emptyMap()
 )
 
 class FilePlayerRepository(private val storageFile: File? = null) : PlayerRepository {
     private val mutex = Mutex()
     private val profiles = mutableMapOf<String, PlayerProfile>()
     private val matches = mutableMapOf<String, MutableList<MatchHistoryEntry>>()
+    private val passwordHashes = mutableMapOf<String, String>()
 
     init {
         val file = storageFile
@@ -57,6 +66,7 @@ class FilePlayerRepository(private val storageFile: File? = null) : PlayerReposi
                 snapshot.matches.forEach { (id, list) ->
                     matches[id] = list.toMutableList()
                 }
+                passwordHashes.putAll(snapshot.passwordHashes)
             }
         }
     }
@@ -68,7 +78,8 @@ class FilePlayerRepository(private val storageFile: File? = null) : PlayerReposi
             val tmp = File(file.parentFile, "${file.name}.tmp")
             val snapshot = FileStorageSnapshot(
                 profiles = profiles.toMap(),
-                matches = matches.mapValues { it.value.toList() }
+                matches = matches.mapValues { it.value.toList() },
+                passwordHashes = passwordHashes.toMap()
             )
             tmp.writeText(BurracoJson.encodeToString(snapshot))
             tmp.renameTo(file)
@@ -150,6 +161,52 @@ class FilePlayerRepository(private val storageFile: File? = null) : PlayerReposi
         profiles[newId] = created
         persistLocked()
         created
+    }
+
+    override suspend fun registerEmailAccount(
+        email: String,
+        nickname: String,
+        passwordHash: String,
+        linkGuestPlayerId: String?
+    ): Result<PlayerProfile> = mutex.withLock {
+        val normalized = email.trim().lowercase()
+        if (profiles.values.any { it.provider == AuthProvider.EMAIL && it.email?.equals(normalized, ignoreCase = true) == true }) {
+            return@withLock Result.failure(IllegalStateException("Esiste già un account registrato con questa email"))
+        }
+
+        val cleanNick = nickname.trim().take(18).ifEmpty { normalized.substringBefore('@').take(18) }
+        val guestToUpgrade = linkGuestPlayerId?.let { id ->
+            profiles[id]?.takeIf { it.provider == AuthProvider.GUEST }
+        }
+        val profile = if (guestToUpgrade != null) {
+            guestToUpgrade.copy(
+                nickname = cleanNick,
+                provider = AuthProvider.EMAIL,
+                providerUserId = normalized,
+                email = normalized
+            )
+        } else {
+            PlayerProfile(
+                playerId = "email_${UUID.randomUUID()}",
+                nickname = cleanNick,
+                provider = AuthProvider.EMAIL,
+                providerUserId = normalized,
+                email = normalized
+            )
+        }
+        profiles[profile.playerId] = profile
+        passwordHashes[profile.playerId] = passwordHash
+        persistLocked()
+        Result.success(profile)
+    }
+
+    override suspend fun findEmailCredentials(email: String): Pair<PlayerProfile, String>? = mutex.withLock {
+        val normalized = email.trim().lowercase()
+        val profile = profiles.values.firstOrNull {
+            it.provider == AuthProvider.EMAIL && it.email?.equals(normalized, ignoreCase = true) == true
+        } ?: return@withLock null
+        val hash = passwordHashes[profile.playerId] ?: return@withLock null
+        profile to hash
     }
 
     override suspend fun updateNickname(playerId: String, nickname: String): PlayerProfile? = mutex.withLock {
@@ -259,6 +316,7 @@ class PostgresPlayerRepository(databaseUrl: String) : PlayerRepository {
                         provider_user_id TEXT,
                         email TEXT,
                         avatar_url TEXT,
+                        password_hash TEXT,
                         elo INT NOT NULL DEFAULT 1200,
                         peak_elo INT NOT NULL DEFAULT 1200,
                         games_played INT NOT NULL DEFAULT 0,
@@ -290,6 +348,7 @@ class PostgresPlayerRepository(databaseUrl: String) : PlayerRepository {
                     )
                     """.trimIndent()
                 )
+                stmt.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS password_hash TEXT")
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_match_history_player ON match_history(player_id, timestamp_ms DESC)")
             }
         }
@@ -429,6 +488,87 @@ class PostgresPlayerRepository(databaseUrl: String) : PlayerRepository {
             conn.prepareStatement("SELECT * FROM players WHERE player_id = ?").use { ps ->
                 ps.setString(1, newId)
                 ps.executeQuery().use { rs -> rs.next(); rs.toProfile() }
+            }
+        }
+    }
+
+    override suspend fun registerEmailAccount(
+        email: String,
+        nickname: String,
+        passwordHash: String,
+        linkGuestPlayerId: String?
+    ): Result<PlayerProfile> = withContext(Dispatchers.IO) {
+        val normalized = email.trim().lowercase()
+        val cleanNick = nickname.trim().take(18).ifEmpty { normalized.substringBefore('@').take(18) }
+        withConnection { conn ->
+            val exists = conn.prepareStatement(
+                "SELECT 1 FROM players WHERE provider = 'EMAIL' AND LOWER(email) = LOWER(?)"
+            ).use { ps ->
+                ps.setString(1, normalized)
+                ps.executeQuery().use { rs -> rs.next() }
+            }
+            if (exists) {
+                return@withConnection Result.failure(IllegalStateException("Esiste già un account registrato con questa email"))
+            }
+
+            if (linkGuestPlayerId != null) {
+                val upgradedRows = conn.prepareStatement(
+                    """
+                    UPDATE players
+                    SET nickname = ?, provider = 'EMAIL', provider_user_id = ?, email = ?, password_hash = ?
+                    WHERE player_id = ? AND provider = 'GUEST'
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setString(1, cleanNick)
+                    ps.setString(2, normalized)
+                    ps.setString(3, normalized)
+                    ps.setString(4, passwordHash)
+                    ps.setString(5, linkGuestPlayerId)
+                    ps.executeUpdate()
+                }
+                if (upgradedRows > 0) {
+                    val upgraded = conn.prepareStatement("SELECT * FROM players WHERE player_id = ?").use { ps ->
+                        ps.setString(1, linkGuestPlayerId)
+                        ps.executeQuery().use { rs -> rs.next(); rs.toProfile() }
+                    }
+                    return@withConnection Result.success(upgraded)
+                }
+            }
+
+            val newId = "email_${UUID.randomUUID()}"
+            conn.prepareStatement(
+                """
+                INSERT INTO players (player_id, nickname, provider, provider_user_id, email, password_hash)
+                VALUES (?, ?, 'EMAIL', ?, ?, ?)
+                """.trimIndent()
+            ).use { ps ->
+                ps.setString(1, newId)
+                ps.setString(2, cleanNick)
+                ps.setString(3, normalized)
+                ps.setString(4, normalized)
+                ps.setString(5, passwordHash)
+                ps.executeUpdate()
+            }
+            val created = conn.prepareStatement("SELECT * FROM players WHERE player_id = ?").use { ps ->
+                ps.setString(1, newId)
+                ps.executeQuery().use { rs -> rs.next(); rs.toProfile() }
+            }
+            Result.success(created)
+        }
+    }
+
+    override suspend fun findEmailCredentials(email: String): Pair<PlayerProfile, String>? = withContext(Dispatchers.IO) {
+        val normalized = email.trim().lowercase()
+        withConnection { conn ->
+            conn.prepareStatement(
+                "SELECT * FROM players WHERE provider = 'EMAIL' AND LOWER(email) = LOWER(?)"
+            ).use { ps ->
+                ps.setString(1, normalized)
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) return@withConnection null
+                    val hash = rs.getString("password_hash") ?: return@withConnection null
+                    rs.toProfile() to hash
+                }
             }
         }
     }

@@ -12,6 +12,7 @@ import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
@@ -92,6 +93,8 @@ class GameServerTest {
         assertTrue(appJs.contains("Profilo"))
         assertTrue(appJs.contains("/auth/google"))
         assertTrue(appJs.contains("/auth/facebook"))
+        assertTrue(appJs.contains("/auth/register"))
+        assertTrue(appJs.contains("/auth/login"))
         assertTrue(appJs.contains("server_resources"))
         assertTrue(appJs.contains("Risorse Server"))
         assertTrue(appJs.contains("set-discard-view"))
@@ -232,6 +235,78 @@ class GameServerTest {
 
         val logout = client.post("/auth/logout")
         assertEquals(HttpStatusCode.OK, logout.status)
+    }
+
+    @Test
+    fun `email register login duplicate check and wrong password rejection`() = testApplication {
+        val repo = FilePlayerRepository(null)
+        val authService = AuthService(
+            AuthConfig(
+                publicBaseUrl = "http://localhost:8080",
+                sessionSecret = "test-secret-email-auth-987654",
+                googleClientId = null,
+                googleClientSecret = null,
+                facebookAppId = null,
+                facebookAppSecret = null
+            )
+        )
+        repo.ensureGuestProfile("guest_e1", "Giulia")
+        repo.recordMatchResult(
+            "guest_e1",
+            MatchHistoryEntry("me1", GameMode.ONE_VS_ONE, won = true, score = 1100, eloDelta = 25, eloAfter = 1225, opponentSummary = "Marco", timestampMs = 2000L),
+            pointsScored = 1100
+        )
+
+        application {
+            burracoModule(
+                manager = GameServerManager(botActionDelayMs = 50L, playerRepository = repo),
+                playerRepository = repo,
+                authService = authService
+            )
+        }
+
+        // Register upgrading guest_e1 -> keeps ELO 1225
+        val regResp = client.post("/auth/register") {
+            headers.append("Content-Type", "application/json")
+            setBody("""{"email":"giulia@example.com","password":"secret123","nickname":"GiuliaPro","guestPlayerId":"guest_e1"}""")
+        }
+        assertEquals(HttpStatusCode.OK, regResp.status)
+        val regBody = regResp.bodyAsText()
+        assertTrue(regBody.contains("\"authenticated\":true"))
+        assertTrue(regBody.contains("\"provider\":\"EMAIL\""))
+        assertTrue(regBody.contains("\"elo\":1225"))
+        assertTrue(regBody.contains("GiuliaPro"))
+
+        // Duplicate email -> 409 Conflict
+        val dupResp = client.post("/auth/register") {
+            headers.append("Content-Type", "application/json")
+            setBody("""{"email":"GIULIA@example.com","password":"other123","nickname":"Dup"}""")
+        }
+        assertEquals(HttpStatusCode.Conflict, dupResp.status)
+
+        // Wrong password -> 401 Unauthorized
+        val badLogin = client.post("/auth/login") {
+            headers.append("Content-Type", "application/json")
+            setBody("""{"email":"giulia@example.com","password":"wrongpassword"}""")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, badLogin.status)
+
+        // Correct login -> 200 OK + session cookie
+        val okLogin = client.post("/auth/login") {
+            headers.append("Content-Type", "application/json")
+            setBody("""{"email":"giulia@example.com","password":"secret123"}""")
+        }
+        assertEquals(HttpStatusCode.OK, okLogin.status)
+        val setCookie = okLogin.headers["Set-Cookie"].orEmpty()
+        assertTrue(setCookie.contains("burraco_session="))
+        val cookiePair = setCookie.substringBefore(';')
+
+        val meResp = client.get("/auth/me") {
+            headers.append("Cookie", cookiePair)
+        }
+        assertEquals(HttpStatusCode.OK, meResp.status)
+        assertTrue(meResp.bodyAsText().contains("\"authenticated\":true"))
+        assertTrue(meResp.bodyAsText().contains("\"provider\":\"EMAIL\""))
     }
 
     @Test

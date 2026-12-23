@@ -18,10 +18,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Mac
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 data class AuthConfig(
@@ -76,6 +79,33 @@ class AuthService(
     companion object {
         const val SESSION_COOKIE_NAME = "burraco_session"
         private const val STATE_TTL_MS = 10 * 60 * 1000L
+        private const val PBKDF2_ITERATIONS = 120_000
+        private const val PBKDF2_KEY_BITS = 256
+    }
+
+    private val secureRandom = SecureRandom()
+
+    fun hashPassword(password: String): String {
+        val salt = ByteArray(16)
+        secureRandom.nextBytes(salt)
+        val derived = pbkdf2(password, salt, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
+        val enc = Base64.getEncoder()
+        return "pbkdf2_sha256\$$PBKDF2_ITERATIONS\$${enc.encodeToString(salt)}\$${enc.encodeToString(derived)}"
+    }
+
+    fun verifyPassword(password: String, storedHash: String): Boolean {
+        val parts = storedHash.split('$')
+        if (parts.size != 4 || parts[0] != "pbkdf2_sha256") return false
+        val iterations = parts[1].toIntOrNull() ?: return false
+        val salt = runCatching { Base64.getDecoder().decode(parts[2]) }.getOrNull() ?: return false
+        val expected = runCatching { Base64.getDecoder().decode(parts[3]) }.getOrNull() ?: return false
+        val actual = pbkdf2(password, salt, iterations, expected.size * 8)
+        return MessageDigest.isEqual(actual, expected)
+    }
+
+    private fun pbkdf2(password: String, salt: ByteArray, iterations: Int, keyBits: Int): ByteArray {
+        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, keyBits)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 
     private val pendingStates = ConcurrentHashMap<String, PendingOAuthState>()

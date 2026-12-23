@@ -100,6 +100,11 @@ const state = {
   authProviders: { google: false, facebook: false },
   leaderboard: [],
   leaderboardLoading: false,
+  authTab: 'LOGIN', // LOGIN | REGISTER
+  authEmail: '',
+  authPassword: '',
+  authNickname: '',
+  authBusy: false,
   selectedMode: 'ONE_VS_ONE',
   selectedTargetScore: 1005,
   tableNameInput: '',
@@ -533,7 +538,7 @@ function handleServerMessage(msg) {
       if (typeof msg.elo === 'number') state.elo = msg.elo;
       if (msg.provider) state.provider = msg.provider;
       state.avatarUrl = msg.avatarUrl || null;
-      state.authenticated = msg.provider === 'GOOGLE' || msg.provider === 'FACEBOOK';
+      state.authenticated = Boolean(msg.provider && msg.provider !== 'GUEST');
       localStorage.setItem('burraco_player_id', msg.playerId);
       localStorage.setItem('burraco_nickname', msg.nickname);
       fetchProfile();
@@ -899,7 +904,7 @@ function renderLeaderboardPanel() {
                 <div class="lb-info">
                   <div class="lb-name">
                     <span>${esc(entry.nickname)}${isMe ? ' (Tu)' : ''}</span>
-                    ${entry.provider !== 'GUEST' ? `<span class="provider-badge ${entry.provider}">${entry.provider === 'GOOGLE' ? 'G' : 'FB'}</span>` : ''}
+                    ${entry.provider !== 'GUEST' ? `<span class="provider-badge ${entry.provider}">${entry.provider === 'GOOGLE' ? 'G' : entry.provider === 'FACEBOOK' ? 'FB' : '★'}</span>` : ''}
                   </div>
                   <div class="lb-sub">${entry.wins}V / ${entry.gamesPlayed}G (${entry.winRatePercent}%) • ${entry.totalBurracos} Burraco</div>
                 </div>
@@ -933,8 +938,9 @@ function renderProfilePanel() {
     bestWinStreak: 0
   };
   const winRate = p.gamesPlayed > 0 ? Math.round((p.wins * 100) / p.gamesPlayed) : 0;
-  const provLabel = p.provider === 'GOOGLE' ? 'Google' : p.provider === 'FACEBOOK' ? 'Facebook' : 'Ospite';
+  const provLabel = p.provider === 'GOOGLE' ? 'Google' : p.provider === 'FACEBOOK' ? 'Facebook' : p.provider === 'EMAIL' ? 'Account' : 'Ospite';
   const authGuestParam = state.playerId ? `?guestId=${encodeURIComponent(state.playerId)}` : '';
+  const nickDefault = state.authNickname || state.nickname;
 
   return `
     <div style="max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:14px">
@@ -953,8 +959,36 @@ function renderProfilePanel() {
       ${!state.authenticated ? `
         <div class="panel">
           <div class="panel-header" style="margin-bottom:10px">
-            <h3 class="panel-title" style="font-size:16px">Accedi per salvare il tuo profilo</h3>
+            <h3 class="panel-title" style="font-size:16px">Accedi o Registrati</h3>
           </div>
+
+          <div class="seg-row" style="margin-bottom:12px">
+            <button type="button" class="seg-btn ${state.authTab === 'LOGIN' ? 'selected' : ''}" data-action="set-auth-tab" data-tab="LOGIN">Accedi</button>
+            <button type="button" class="seg-btn ${state.authTab === 'REGISTER' ? 'selected' : ''}" data-action="set-auth-tab" data-tab="REGISTER">Registrati</button>
+          </div>
+
+          <form class="auth-form" id="email-auth-form">
+            ${state.authTab === 'REGISTER' ? `
+              <div>
+                <label class="field-label" for="auth-nickname-input">Nickname</label>
+                <input id="auth-nickname-input" class="input" type="text" maxlength="18" value="${esc(nickDefault)}" placeholder="Il tuo nome giocatore" required />
+              </div>
+            ` : ''}
+            <div>
+              <label class="field-label" for="auth-email-input">Email</label>
+              <input id="auth-email-input" class="input" type="email" autocomplete="email" value="${esc(state.authEmail)}" placeholder="nome@esempio.it" required />
+            </div>
+            <div>
+              <label class="field-label" for="auth-password-input">Password</label>
+              <input id="auth-password-input" class="input" type="password" autocomplete="${state.authTab === 'REGISTER' ? 'new-password' : 'current-password'}" minlength="6" value="${esc(state.authPassword)}" placeholder="${state.authTab === 'REGISTER' ? 'Almeno 6 caratteri' : 'La tua password'}" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full" ${state.authBusy ? 'disabled' : ''}>
+              ${state.authBusy ? 'Attendere...' : (state.authTab === 'REGISTER' ? 'Crea Account' : 'Accedi')}
+            </button>
+          </form>
+
+          <div class="auth-divider">oppure</div>
+
           <div class="oauth-stack">
             <button class="btn btn-oauth-google btn-full" data-action="login-oauth" data-provider="google" data-url="/auth/google${authGuestParam}">
               ${googleIconSvg()} <span>Continua con Google</span>
@@ -965,7 +999,7 @@ function renderProfilePanel() {
           </div>
           ${(!state.authProviders.google || !state.authProviders.facebook) ? `
             <p class="oauth-hint" style="margin-top:8px">
-              Stato server: Google ${state.authProviders.google ? 'attivo' : 'da configurare'} • Facebook ${state.authProviders.facebook ? 'attivo' : 'da configurare'} (variabili ambiente su Render).
+              Email + Password già attivo • OAuth: Google ${state.authProviders.google ? 'attivo' : 'da configurare'} • Facebook ${state.authProviders.facebook ? 'attivo' : 'da configurare'}.
             </p>
           ` : ''}
         </div>
@@ -1501,11 +1535,82 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'nickname-input' || e.target.id === 'invite-nickname-input') {
     state.nickname = e.target.value.slice(0, 18);
     localStorage.setItem('burraco_nickname', state.nickname);
+  } else if (e.target.id === 'auth-email-input') {
+    state.authEmail = e.target.value;
+  } else if (e.target.id === 'auth-password-input') {
+    state.authPassword = e.target.value;
+  } else if (e.target.id === 'auth-nickname-input') {
+    state.authNickname = e.target.value.slice(0, 18);
   } else if (e.target.id === 'table-name-input') {
     state.tableNameInput = e.target.value.slice(0, 28);
   } else if (e.target.id === 'join-code-input') {
     state.joinCode = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     e.target.value = state.joinCode;
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'email-auth-form') return;
+  e.preventDefault();
+  if (state.authBusy) return;
+
+  const isRegister = state.authTab === 'REGISTER';
+  const endpoint = isRegister ? '/auth/register' : '/auth/login';
+  const body = isRegister
+    ? {
+        email: state.authEmail.trim(),
+        password: state.authPassword,
+        nickname: (state.authNickname || state.nickname || '').trim(),
+        guestPlayerId: state.playerId
+      }
+    : {
+        email: state.authEmail.trim(),
+        password: state.authPassword
+      };
+
+  state.authBusy = true;
+  render();
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || 'Errore di autenticazione');
+      state.authBusy = false;
+      render();
+      return;
+    }
+
+    state.authBusy = false;
+    state.authPassword = '';
+    state.authenticated = true;
+    state.recentMatches = Array.isArray(data.recentMatches) ? data.recentMatches : [];
+    if (data.profile) {
+      state.profileData = data.profile;
+      state.playerId = data.profile.playerId;
+      state.nickname = data.profile.nickname;
+      state.elo = data.profile.elo;
+      state.provider = data.profile.provider || 'EMAIL';
+      state.avatarUrl = data.profile.avatarUrl || null;
+      localStorage.setItem('burraco_player_id', data.profile.playerId);
+      localStorage.setItem('burraco_nickname', data.profile.nickname);
+    }
+    showToast(isRegister ? `Account creato! Benvenuto, ${state.nickname}!` : `Bentornato, ${state.nickname}!`);
+    if (ws) {
+      ws.close();
+    } else {
+      ensureConnected();
+    }
+    fetchLeaderboard();
+    render();
+  } catch {
+    state.authBusy = false;
+    showToast('Errore di rete durante l\'accesso');
+    render();
   }
 });
 
@@ -1557,6 +1662,11 @@ document.addEventListener('click', (e) => {
 
     case 'refresh-profile':
       fetchProfile();
+      break;
+
+    case 'set-auth-tab':
+      state.authTab = el.dataset.tab === 'REGISTER' ? 'REGISTER' : 'LOGIN';
+      render();
       break;
 
     case 'login-oauth': {

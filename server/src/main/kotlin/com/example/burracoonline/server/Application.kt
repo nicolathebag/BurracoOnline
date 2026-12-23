@@ -14,6 +14,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.http.content.staticResources
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -26,6 +27,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.util.date.GMTDate
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -78,6 +80,20 @@ private fun ApplicationCall.setSessionCookie(authService: AuthService, playerId:
 }
 
 private fun encQuery(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+@Serializable
+private data class EmailRegisterRequest(
+    val email: String,
+    val password: String,
+    val nickname: String = "",
+    val guestPlayerId: String? = null
+)
+
+@Serializable
+private data class EmailLoginRequest(
+    val email: String,
+    val password: String
+)
 
 fun Application.burracoModule(
     manager: GameServerManager? = null,
@@ -208,6 +224,78 @@ fun Application.burracoModule(
                 )
             )
             call.respondText("""{"ok":true}""", ContentType.Application.Json, HttpStatusCode.OK)
+        }
+
+        post("/auth/register") {
+            val req = runCatching {
+                BurracoJson.decodeFromString<EmailRegisterRequest>(call.receiveText())
+            }.getOrNull() ?: run {
+                call.respondText("""{"error":"Dati non validi"}""", ContentType.Application.Json, HttpStatusCode.BadRequest)
+                return@post
+            }
+
+            val email = req.email.trim().lowercase()
+            if (!email.contains("@") || !email.contains(".") || email.length < 5) {
+                call.respondText("""{"error":"Inserisci un indirizzo email valido"}""", ContentType.Application.Json, HttpStatusCode.BadRequest)
+                return@post
+            }
+            if (req.password.length < 6) {
+                call.respondText("""{"error":"La password deve avere almeno 6 caratteri"}""", ContentType.Application.Json, HttpStatusCode.BadRequest)
+                return@post
+            }
+
+            val passwordHash = authService.hashPassword(req.password)
+            val result = playerRepository.registerEmailAccount(
+                email = email,
+                nickname = req.nickname,
+                passwordHash = passwordHash,
+                linkGuestPlayerId = req.guestPlayerId?.takeIf { it.isNotBlank() }
+            )
+            result.fold(
+                onSuccess = { profile ->
+                    call.setSessionCookie(authService, profile.playerId)
+                    val recent = playerRepository.getRecentMatches(profile.playerId, limit = 20)
+                    val payload = ProfileResponse(
+                        authenticated = true,
+                        profile = profile,
+                        recentMatches = recent,
+                        providers = authService.config.providersStatus()
+                    )
+                    call.respondText(BurracoJson.encodeToString(payload), ContentType.Application.Json, HttpStatusCode.OK)
+                },
+                onFailure = { err ->
+                    val json = buildJsonObject {
+                        put("error", err.message ?: "Registrazione non riuscita")
+                    }.toString()
+                    call.respondText(json, ContentType.Application.Json, HttpStatusCode.Conflict)
+                }
+            )
+        }
+
+        post("/auth/login") {
+            val req = runCatching {
+                BurracoJson.decodeFromString<EmailLoginRequest>(call.receiveText())
+            }.getOrNull() ?: run {
+                call.respondText("""{"error":"Dati non validi"}""", ContentType.Application.Json, HttpStatusCode.BadRequest)
+                return@post
+            }
+
+            val creds = playerRepository.findEmailCredentials(req.email)
+            if (creds == null || !authService.verifyPassword(req.password, creds.second)) {
+                call.respondText("""{"error":"Email o password non corretti"}""", ContentType.Application.Json, HttpStatusCode.Unauthorized)
+                return@post
+            }
+
+            val profile = creds.first
+            call.setSessionCookie(authService, profile.playerId)
+            val recent = playerRepository.getRecentMatches(profile.playerId, limit = 20)
+            val payload = ProfileResponse(
+                authenticated = true,
+                profile = profile,
+                recentMatches = recent,
+                providers = authService.config.providersStatus()
+            )
+            call.respondText(BurracoJson.encodeToString(payload), ContentType.Application.Json, HttpStatusCode.OK)
         }
 
         get("/auth/google") {
