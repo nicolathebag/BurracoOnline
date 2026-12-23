@@ -1246,74 +1246,46 @@ function renderHome() {
 
   return `
     <div class="shell">
-      <aside class="sidebar">
-        <div class="sidebar-brand">
-          <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
-          <div>
-            <div class="brand-wordmark">Burraco<span>.it</span></div>
-            <div class="brand-sub">FIBUR 18+11</div>
-          </div>
-        </div>
-
-        <button class="nav-btn ${state.activeSection === 'HOME' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">
-          <span>Tavoli Aperti</span>
-          <span class="count-pill ${state.openTables.length ? '' : 'muted'}">${state.openTables.length}</span>
-        </button>
-        <button class="nav-btn ${state.activeSection === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD">
-          <span>Classifica ELO</span>
-        </button>
-        <button class="nav-btn ${state.activeSection === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE">
-          <span>Profilo & Stats</span>
-        </button>
-        <button class="nav-btn" data-action="quick-match">
-          <span>Partita Veloce</span>
-        </button>
-        <button class="nav-btn" data-action="play-bots">
-          <span>Gioca vs Bot</span>
-        </button>
-
-        <div class="sidebar-spacer"></div>
-
-        ${renderServerTrafficLight(true)}
-
-        <div class="sidebar-user" data-action="set-tab" data-tab="PROFILE" style="cursor:pointer">
-          ${renderAvatarHtml(state.nickname, state.avatarUrl, 'sm')}
-          <div style="min-width:0;flex:1">
-            <div class="sidebar-user-name">${esc(state.nickname)}</div>
-            <div class="sidebar-user-status">
-              <span class="conn-dot ${state.connectionStatus}"></span>
-              <span>${statusLabel}</span>
-              <span class="elo-pill" style="margin-left:auto">${state.elo}</span>
-            </div>
-          </div>
-        </div>
-
-        <button class="nav-btn ${state.isFullscreen ? 'active' : ''}" data-action="toggle-fullscreen">
-          <span>${state.isFullscreen ? '⤡ Esci Schermo Intero' : '⛶ Schermo Intero'}</span>
-        </button>
-        ${state.installPrompt ? '<button class="nav-btn" data-action="install-pwa"><span>⬇ Installa PWA</span></button>' : ''}
-      </aside>
-
-      <header class="mobile-topbar">
+      <header class="win-titlebar">
         <div class="brand-left">
           <img class="brand-icon" src="/icons/icon-192.png" alt="Burraco" />
           <div>
-            <div class="brand-wordmark">Burraco<span>.it</span></div>
-            <div class="brand-sub"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel} • <span class="elo-pill">${state.elo}</span></div>
+            <div class="brand-wordmark">Burraco Online — FIBUR 18+11</div>
+            <div class="brand-sub"><span class="conn-dot ${state.connectionStatus}"></span> ${statusLabel}</div>
           </div>
         </div>
         <div class="brand-actions">
           ${renderServerTrafficLight(true, true)}
-          <button class="btn ${state.isFullscreen ? 'btn-primary' : 'btn-outline'} btn-sm" data-action="toggle-fullscreen" aria-label="Schermo intero">${state.isFullscreen ? '⤡ Esci' : '⛶ Full'}</button>
-          ${state.installPrompt ? '<button class="btn btn-secondary btn-sm" data-action="install-pwa">Installa</button>' : ''}
+          <button class="btn btn-secondary btn-sm" data-action="toggle-fullscreen" aria-label="Schermo intero">${state.isFullscreen ? '⤡ Esci' : '⛶ Full'}</button>
+          ${state.installPrompt ? '<button class="btn btn-primary btn-sm" data-action="install-pwa">Installa</button>' : ''}
         </div>
       </header>
 
-      <nav class="mobile-tabs">
-        <button class="mobile-tab ${state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">Tavoli (${state.openTables.length})</button>
-        <button class="mobile-tab ${state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY">Gioca</button>
-        <button class="mobile-tab ${state.mobileTab === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD">Classifica</button>
-        <button class="mobile-tab ${state.mobileTab === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE">Profilo</button>
+      <nav class="win-menubar">
+        <button class="menu-btn ${state.activeSection === 'HOME' && state.mobileTab === 'TABLES' ? 'active' : ''}" data-action="set-tab" data-tab="TABLES">
+          <span>Tavoli (${state.openTables.length})</span>
+        </button>
+        <button class="menu-btn ${state.activeSection === 'HOME' && state.mobileTab === 'PLAY' ? 'active' : ''}" data-action="set-tab" data-tab="PLAY">
+          <span>Crea / Gioca</span>
+        </button>
+        <button class="menu-btn ${state.activeSection === 'LEADERBOARD' ? 'active' : ''}" data-action="set-tab" data-tab="LEADERBOARD">
+          <span>Classifica</span>
+        </button>
+        <button class="menu-btn ${state.activeSection === 'PROFILE' ? 'active' : ''}" data-action="set-tab" data-tab="PROFILE">
+          <span>Profilo</span>
+        </button>
+        <button class="menu-btn menu-shortcut" data-action="quick-match">
+          <span>Partita Veloce</span>
+        </button>
+        <button class="menu-btn menu-shortcut" data-action="play-bots">
+          <span>Vs Bot</span>
+        </button>
+        <div class="menu-spacer"></div>
+        <div class="menu-user" data-action="set-tab" data-tab="PROFILE" title="Apri profilo">
+          ${renderAvatarHtml(state.nickname, state.avatarUrl, 'sm')}
+          <span class="menu-user-name">${esc(state.nickname)}</span>
+          <span class="elo-pill">${state.elo}</span>
+        </div>
       </nav>
 
       <main class="stage">
@@ -1646,8 +1618,14 @@ function renderGameTable() {
           </div>
         </div>
 
-        ${otherTeams.map((t) => renderMeldSection(`Giochi: ${t.name}${t.tookPot ? ' (Pozzetto preso)' : ''}`, t, false)).join('')}
-        ${myTeam ? renderMeldSection(`I tuoi giochi (${myTeam.name})${myTeam.tookPot ? ' • Pozzetto preso' : ''}`, myTeam, canAttach) : ''}
+        <div class="facing-boards">
+          <div class="board-half my-board">
+            ${myTeam ? renderMeldSection(`Il tuo piano (${myTeam.name})${myTeam.tookPot ? ' • Pozzetto preso' : ''}`, myTeam, canAttach) : ''}
+          </div>
+          <div class="board-half opp-board">
+            ${otherTeams.map((t) => renderMeldSection(`Piano avversari (${t.name})${t.tookPot ? ' • Pozzetto preso' : ''}`, t, false)).join('')}
+          </div>
+        </div>
       </div>
 
       <div class="status-bar">
@@ -1663,12 +1641,14 @@ function renderGameTable() {
       </div>
 
       <div class="hand-tray">
-        ${sortedHand.map((c, idx) => renderCardHtml(c, {
-          selected: state.selectedCardIds.has(c.id),
-          selectable: true,
-          animClass: pendingAnim.isDeal ? 'card-anim-deal' : (pendingAnim.enteredHandIds.has(c.id) ? 'card-anim-draw' : ''),
-          dealIndex: idx
-        })).join('')}
+        <div class="hand-cards">
+          ${sortedHand.map((c, idx) => renderCardHtml(c, {
+            selected: state.selectedCardIds.has(c.id),
+            selectable: true,
+            animClass: pendingAnim.isDeal ? 'card-anim-deal' : (pendingAnim.enteredHandIds.has(c.id) ? 'card-anim-draw' : ''),
+            dealIndex: idx
+          })).join('')}
+        </div>
       </div>
 
       ${(g.lastRoundSummary && (g.phase === 'ROUND_OVER' || g.phase === 'MATCH_OVER'))
